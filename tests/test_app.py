@@ -1,4 +1,5 @@
-"""The unified application: one window, settings in a drawer, driven without audio hardware."""
+"""The unified application: one window, settings on a page of tabs, driven without audio
+hardware."""
 
 import os
 import sys
@@ -7,6 +8,8 @@ from time import perf_counter, sleep
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from test_visualizer import write_clicks
 
 from gmv import host
@@ -67,6 +70,53 @@ def test_old_entry_points_open_the_same_window():
     assert ui.ControlCenter is MainWindow
 
 
+def test_settings_are_a_full_page_with_one_tab_per_section(window, app):
+    tabs = window.drawer.tabs
+    titles = [tabs.tabText(index) for index in range(tabs.count())]
+    assert titles == [
+        "Audio source",
+        "Analysis",
+        "Visualizer",
+        "Instrument layers",
+        "Sessions",
+        "Diagnostics",
+        "Advanced",
+    ]
+    assert list(window.drawer.forms) == titles
+    # Every control is on the tab of its section, and no tab is empty.
+    drawer = window.drawer
+    places = {
+        "Audio source": drawer.source,
+        "Analysis": drawer.beat_tracker,
+        "Visualizer": drawer.mode,
+        "Instrument layers": drawer.radial_rings,
+        "Sessions": drawer.logging,
+        "Diagnostics": drawer.diagnostics,
+        "Advanced": drawer.band_edges,
+    }
+    for index, title in enumerate(titles):
+        assert drawer.forms[title].rowCount() > 0
+        assert tabs.widget(index).isAncestorOf(places[title])
+    window.show_settings(True)
+    assert pump(window, app, lambda: drawer.isVisible())
+    assert drawer.geometry() == window.view.geometry() and drawer.width() == window.width()
+    assert drawer.geometry().top() == window.view.geometry().top() > 0  # the top bar stays
+    # Changing tab shows that section's controls and hides the others'.
+    tabs.setCurrentIndex(titles.index("Advanced"))
+    assert pump(window, app, lambda: drawer.band_edges.isVisible())
+    assert not drawer.mode.isVisible()
+    # It follows the window's size, and reopens on the tab it was left on.
+    window.resize(window.width() + 120, window.height() + 60)
+    assert pump(window, app, lambda: drawer.geometry() == window.view.geometry())
+    window.show_settings(False)
+    assert not drawer.isVisible() and window.settings_button.text() == "Settings"
+    window.show_settings(True)
+    assert tabs.tabText(tabs.currentIndex()) == "Advanced"
+    # Escape closes it.
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert not window.drawer_open and not drawer.isVisible()
+
+
 def test_start_stop_and_settings_drawer_do_not_interfere(window, app, tmp_path):
     use_file(window, write_clicks(tmp_path / "clicks.wav", seconds=6))
     window.start_or_stop()
@@ -82,7 +132,9 @@ def test_start_stop_and_settings_drawer_do_not_interfere(window, app, tmp_path):
         app,
         lambda: window.drawer.isVisible() and "DSP p95" in window.drawer.diagnostics.text(),
     )
-    assert window.drawer.geometry().left() >= window.width() - 440  # it covers only the right edge
+    # It fills the window below the top bar, covering the picture.
+    assert window.drawer.geometry() == window.view.geometry()
+    assert window.settings_button.text() == "Close settings"
     window.drawer.mode.setCurrentIndex(1)
     window.drawer.gain.setValue(6)
     assert window.view.canvas.mode == "radial" and window.view.canvas.display.gain_db == 6.0

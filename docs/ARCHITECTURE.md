@@ -35,7 +35,7 @@ The visualizer (`gmv.visualizer`) is one more subscriber. It has no audio path, 
 
 ## One application (Goal B)
 
-`gmv.app.window.MainWindow` is the only window: a top bar (status, Start/Stop, Settings), the visualizer view and a settings drawer that slides over the right edge. The former control center is gone; `gmv ui`, `gmv visualizer`, `gmv-control` and `python -m gmv.ui` all open this window.
+`gmv.app.window.MainWindow` is the only window: a top bar (status, Start/Stop, Settings), the visualizer view and a settings page that fills the window below the top bar, one tab per section (`SettingsDrawer`, see [SETTINGS_PAGE.md](SETTINGS_PAGE.md)). The former control center is gone; `gmv ui`, `gmv visualizer`, `gmv-control` and `python -m gmv.ui` all open this window.
 
 - `gmv.app.controller.SessionController` has no widgets. It turns a `Settings` value into an audio source and an `AnalysisConfig`, owns the engine and any replay, exports logs and reports diagnostics. The window polls it four times a second.
 - The window attaches the visualizer's own subscription before the engine starts. Display settings act on the view at once; engine settings changed while running are applied by an explicit restart (`Apply changes`).
