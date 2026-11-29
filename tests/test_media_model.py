@@ -265,6 +265,45 @@ def test_without_track_ids_a_title_and_artist_sent_apart_are_one_change(monitor,
     assert monitor.evidence_counts()["moderate"] == 2
 
 
+def test_a_player_that_reopens_with_the_track_it_had_is_not_a_track_change(monitor, clock):
+    # As Spotify did on real playback: closed, reopened saying "no track", then the same track.
+    key = read(monitor, track=song(2)).key
+    monitor.vanished(key)
+    clock.advance(4)
+    read(monitor, key, status="Stopped", track=Track())
+    clock.advance(0.24)
+    monitor.properties(key, {"track": song(2)})
+    assert kinds(monitor)[-1] == "metadata" and "not a track change" in monitor.events[-1].note
+    assert monitor.evidence_counts() == {"strong": 0, "moderate": 0, "weak": 0}
+    # The next track is a change as always.
+    clock.advance(6)
+    monitor.properties(key, {"track": song(3)})
+    assert kinds(monitor)[-1] == "track_id" and monitor.evidence_counts()["strong"] == 1
+    # Reopening with another track is a track appearing, and stays strong evidence.
+    monitor.vanished(key)
+    read(monitor, key, status="Stopped", track=Track())
+    monitor.properties(key, {"track": song(4)})
+    assert kinds(monitor)[-1] == "track_id" and monitor.evidence_counts()["strong"] == 2
+    # Only the first track after reopening is compared with the one before closing.
+    monitor.properties(key, {"track": Track()})
+    monitor.properties(key, {"track": song(3)})
+    assert kinds(monitor)[-1] == "track_id"
+
+
+def test_small_seeked_signals_correct_the_clock_without_being_logged_as_seeks(monitor, clock):
+    key = read(monitor, position=10.0).key
+    monitor.select(key)
+    clock.advance(5)
+    monitor.seeked(key, 15.1)  # where it already was, give or take: Spotify's habit
+    assert "seek" not in kinds(monitor)
+    assert monitor.estimate(key)[0] == pytest.approx(15.1)
+    clock.advance(1)
+    monitor.seeked(key, 40.0)  # a real one
+    assert kinds(monitor)[-1] == "seek"
+    stats = monitor.statistics()
+    assert stats["seeks_signalled"] == 2 and stats["small_seeks_not_logged"] == 1
+
+
 def test_selection_is_manual_and_never_switches_when_another_player_starts(monitor, clock):
     a = read(monitor, key="org.mpris.MediaPlayer2.a", status="Paused").key
     assert monitor.selected is None  # even a single player is not chosen for the person

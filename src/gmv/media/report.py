@@ -135,6 +135,7 @@ def player_report(monitor, player, now):
             "steady_drift_ms": player.drift_ms.report(),
             "max_steady_drift_ms": round(player.max_drift_ms, 1),
             "seeks_signalled": player.seeks_signalled,
+            "small_seeks_not_logged": player.small_seeks,
             "seeks_found_by_query": player.seeks_found,
             "position_not_advancing": player.stuck_reports,
         },

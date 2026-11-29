@@ -12,7 +12,15 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ..diagnostics import RunningStats
-from .model import MODERATE, STRONG, UNAVAILABLE, WEAK, PositionClock, classify
+from .model import (
+    MODERATE,
+    STRONG,
+    UNAVAILABLE,
+    WEAK,
+    PositionClock,
+    changed_fields,
+    classify,
+)
 
 LOG_SIZE = 2000
 # A position query whose answer differs from the estimate by more than this, with no event
@@ -34,6 +42,11 @@ STALE_S = 5.0
 # none), completes that change instead of starting another; a track ID that follows a
 # title change this soon is the same change, now with strong evidence.
 SETTLE_S = 1.0
+# Spotify announces "seeks" of a tenth of a second or so around every track change and now
+# and then during play (seen on real playback: 10 of 12 Seeked signals moved the position by
+# 0.2 s or less). A Seeked that lands this close to the estimate corrects the clock and is
+# counted, but is not a seek anyone made and is not logged as one.
+SMALL_SEEK_S = 0.25
 TITLES = {
     "discovered": "Player discovered",
     "first_read": "First reading",
@@ -135,6 +148,8 @@ class Player:
         self.evidence = Counter()
         self.id_unreliable = 0
         self.seeks_signalled = 0
+        self.small_seeks = 0  # Seeked signals that moved the position by under SMALL_SEEK_S
+        self.closed_with = None  # the track when the player last disappeared
         self.seeks_found = 0
         self.polls = 0
         self.replies = 0
@@ -278,6 +293,8 @@ class MediaMonitor:
             return
         before = player.status_text()
         player.present, player.last_seen = False, now
+        if player.track is not None and not player.track.empty:
+            player.closed_with = player.track
         player.disappearances += 1
         player.clock.set_running(False, now)
         player.pending = None
@@ -414,6 +431,22 @@ class MediaMonitor:
             self.log("metadata", key, after=track.describe(), note=change.reason, now=now)
             return
         described = (before.describe() if before else UNAVAILABLE, track.describe())
+        if before is not None and before.empty and self.same_as_before_closing(player, track):
+            # A player that reopens says "no track" for a moment and then the track it had:
+            # the same track, not a change, and its position is whatever the player says.
+            player.closed_with = None
+            self.log(
+                "metadata",
+                key,
+                *described,
+                note="the track it had before it closed: not a track change",
+                now=now,
+            )
+            player.moved(now, expect_jump=True)
+            self.request_position(player)
+            return
+        if not track.empty:
+            player.closed_with = None  # only the first track after reopening is compared
         if change.kind == "updated":
             self.log(
                 "metadata",
@@ -445,6 +478,14 @@ class MediaMonitor:
         player.clock.set(position if position is not None else 0.0, now)
         player.moved(now, expect_jump=True)
         self.request_position(player)
+
+    def same_as_before_closing(self, player, track):
+        last = player.closed_with
+        if last is None or track.empty:
+            return False
+        if usable_id(last) is not None or usable_id(track) is not None:
+            return usable_id(last) == usable_id(track)
+        return not ({"title", "artist"} & set(changed_fields(last, track)))
 
     def completes_change(self, player, change, before, track, described, now):
         """Whether a track change is the rest of the one just logged (see ``SETTLE_S``);
@@ -516,6 +557,10 @@ class MediaMonitor:
         player.last_reported = position
         player.moved(now)
         player.seeks_signalled += 1
+        if before is not None and abs(position - before) < SMALL_SEEK_S:
+            player.small_seeks += 1  # a correction, not a seek: see SMALL_SEEK_S
+            self.touch()
+            return
         self.log("seek", key, seconds(before), seconds(position), note="Seeked signal", now=now)
         if before is not None and position < START_S and before - position > JUMP_S:
             player.evidence[WEAK] += 1
@@ -768,6 +813,7 @@ class MediaMonitor:
             "max_steady_drift_ms": max((p.max_drift_ms for p in players), default=0.0),
             "answer_latency_ms": latency.report(),
             "seeks_signalled": sum(p.seeks_signalled for p in players),
+            "small_seeks_not_logged": sum(p.small_seeks for p in players),
             "seeks_found_by_query": sum(p.seeks_found for p in players),
             "position_not_advancing": sum(p.stuck_reports for p in players),
         }
