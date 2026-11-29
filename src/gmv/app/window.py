@@ -590,6 +590,13 @@ class SettingsDrawer(QFrame):
         self.diagnostics.setWordWrap(True)
         self.diagnostics.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.form.addRow(self.diagnostics)
+        # What the media players say they are playing, in a window of its own (gmv.media).
+        self.media_sessions = QPushButton("Media sessions…")
+        self.media_sessions.setToolTip(
+            "Which players are running and what they say they play (title, track ID, "
+            "position), beside what GMV captures. Read only; nothing here changes."
+        )
+        self.form.addRow(row(self.media_sessions))
 
     def build_advanced(self):
         self.heading("Advanced", "Rarely needed. Changes apply at the next start.")
@@ -889,6 +896,8 @@ class MainWindow(QWidget):
         self.drawer.open_session.clicked.connect(self.open_session_folder)
         self.drawer.export_session.clicked.connect(self.export_session)
         self.drawer.replay.clicked.connect(self.choose_replay)
+        self.media_window = None  # made when first opened (show_media_sessions)
+        self.drawer.media_sessions.clicked.connect(self.show_media_sessions)
         self.discovered.connect(self.sources_found)
         # The weights to start with: the environment's, else the first found in the model
         # folders (paths.model_folders). Remembered settings and a choice in the drawer
@@ -1155,6 +1164,19 @@ class MainWindow(QWidget):
             except Exception as exc:
                 self.problem = "Export failed: " + str(exc)
 
+    def show_media_sessions(self):
+        """The media-session diagnostic (``app.media_window``). Players are read from the
+        first time it opens until the application closes, so closing it keeps its log."""
+        if self.media_window is None:
+            from .media_window import open_media_window
+
+            self.media_window = open_media_window(
+                self, STYLE, capture=lambda: self.controller.capture_summary(self.drawer.settings())
+            )
+        self.media_window.show()
+        self.media_window.raise_()
+        self.media_window.activateWindow()
+
     # -- keeping the interface current -----------------------------------------------------------
 
     def poll(self):
@@ -1257,6 +1279,9 @@ class MainWindow(QWidget):
                 store.setValue(key, Path(path).name)
 
     def closeEvent(self, event):
+        if self.media_window is not None:
+            self.media_window.shutdown()
+            self.media_window = None
         self.poller.stop()
         if self.remember:
             QSettings().setValue("settings", json.dumps(self.drawer.remembered()))

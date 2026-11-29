@@ -28,6 +28,9 @@ QT_OVERRIDE = "GMV_QT_PLATFORM"
 # says the program has the backend, not that the machine can use it now: Linux needs a
 # PulseAudio-compatible server and its client programs, which the backend checks.
 LIVE_CAPTURE = {"windows": ("system", "device", "application"), "linux": ("system",)}
+# How a system's media players say what they are playing (gmv.media). Windows has the Global
+# System Media Transport Controls, which nothing reads yet.
+MEDIA_SESSIONS = {"linux": "mpris"}
 
 
 def system():
@@ -86,6 +89,12 @@ def audio_sources():
 
 def live_capture():
     return system() in LIVE_CAPTURE
+
+
+def media_sessions():
+    """How this system's players report what they play, or None: ``"mpris"`` (D-Bus) on
+    Linux. Windows has Global System Media Transport Controls, not read yet."""
+    return MEDIA_SESSIONS.get(system())
 
 
 def capture_note():

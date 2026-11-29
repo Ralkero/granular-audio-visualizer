@@ -96,6 +96,16 @@ def sessions_folder():
     return REPOSITORY / "sessions"
 
 
+def media_reports_folder():
+    """Where the media-session diagnostic writes its reports. They name what the user
+    listened to, so they are never in a repository that could be committed: on Linux, in a
+    packaged build and in an installed package the user's data folder; on Windows from a
+    checkout the git-ignored ``local-evidence`` folder, as sessions are kept there."""
+    if host.system() == "linux" or packaged() or installed():
+        return host.data_folder() / "media-session-reports"
+    return REPOSITORY / "local-evidence" / "media-session"
+
+
 def command_line_sessions():
     """The ``--sessions`` default of the command line: ``sessions`` in the working
     directory on Windows, as it always was; the user's sessions folder on Linux, where the
