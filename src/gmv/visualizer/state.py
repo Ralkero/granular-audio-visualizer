@@ -20,6 +20,7 @@ from ..models import (
     Status,
 )
 from .dominance import DEFAULT_EDGES, Dominance
+from .character import CharacterResponse
 from .intensity import MusicalIntensity
 from .lanes import LaneBoard, Track
 from .live import Live
@@ -172,6 +173,12 @@ class VisualState:
         # How intense the music is as a whole, 0..1, whatever is shown: ``musical.value``.
         # Any visualizer mode may read it.
         self.musical = MusicalIntensity()
+        # What kind of sound the music is, as one response for every renderer
+        # (``character.CharacterResponse``): fed with the same messages, eased by audio time.
+        if getattr(self, "character", None) is None:
+            self.character = CharacterResponse()
+        else:
+            self.character.reset()
         # Which instrument is most prominent now (``dominance.Dominance``): for the colour
         # of the background glow. Kept here, not in a renderer, so it goes on whatever
         # is or is not drawn.
@@ -227,8 +234,11 @@ class VisualState:
             self.session_id = message.session_id
             self.reset()
         if isinstance(message, FeatureFrame):
+            self.character.note(message)
             self._frame(message, arrival)
         elif isinstance(message, MusicalEvent):
+            if message.event_type == "onset":
+                self.character.note(message)
             self.replayed = message.replayed
             mark = marker(message)
             if mark.row == "notes":  # drawn in the note lane, not on the timeline

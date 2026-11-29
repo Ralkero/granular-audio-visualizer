@@ -329,6 +329,26 @@ class SettingsDrawer(QFrame):
         )
         self.expressive.toggled.connect(self.view.set_expressive)
         self.form.addRow(self.expressive)
+        # Sonic Character, Phase C: one switch and one strength, no per-dimension controls.
+        self.character_visuals = QCheckBox("Character-responsive visuals")
+        self.character_visuals.setChecked(True)
+        self.character_visuals.setToolTip(
+            "Let the music's Sonic Character shape the picture: its colour direction, how hard "
+            "intense passages hit, distortion for rough sound, and the look of the vocal layer. "
+            "Off, everything is drawn as before. Audio analysis is not changed."
+        )
+        self.character_visuals.toggled.connect(self.view.set_character)
+        self.view.set_character(True)  # the default; a bare view has it off
+        self.character_strength = QSlider(Qt.Orientation.Horizontal)
+        self.character_strength.setRange(0, 200)
+        self.character_strength.setValue(100)
+        self.character_strength.setToolTip("How strongly the character is applied: 0 to 200%.")
+        self.character_strength.valueChanged.connect(
+            lambda value: self.view.set_character_strength(value / 100)
+        )
+        self.character_visuals.toggled.connect(self.character_strength.setEnabled)
+        self.form.addRow(self.character_visuals)
+        self.form.addRow("Character strength", self.character_strength)
         self.form.addRow(row(self.reset, self.fullscreen))
 
     # -- radial theme and the Radiant palette ---------------------------------------------------
@@ -792,6 +812,8 @@ class SettingsDrawer(QFrame):
             "radial_rings": self.radial_rings.currentData(),
             "reactive_background": self.reactive_background.isChecked(),
             "expressive": self.expressive.isChecked(),
+            "character_visuals": self.character_visuals.isChecked(),
+            "character_strength": self.character_strength.value(),
             "radial_theme": self.radial_theme.currentData(),
             "radiant_palette": self.view.radiant_palette.saved(),
             "radiant_effects": self.radiant_effects.currentData(),
@@ -822,6 +844,8 @@ class SettingsDrawer(QFrame):
         self.intensity_colour.setChecked(bool(saved.get("intensity_colour", True)))
         self.reactive_background.setChecked(bool(saved.get("reactive_background", True)))
         self.expressive.setChecked(bool(saved.get("expressive", False)))
+        self.character_visuals.setChecked(bool(saved.get("character_visuals", True)))
+        self.character_strength.setValue(int(saved.get("character_strength", 100)))
         # Settings saved before the themes existed: Classic and the factory Radiant palette.
         self.view.radiant_palette.load(saved.get("radiant_palette"))
         self.sync_radiant_controls()

@@ -369,6 +369,40 @@ def main(out):
     result["scene light baseline"] = float(light(picture(busy, show=0)).mean())
     result["scene light expressive"] = float(light(picture(values(response=EXPRESSIVE, playing=KEYS), show=0)).mean())
 
+    # -- the character of the music (Phase C) -------------------------------------------------------------
+    from dataclasses import replace
+
+    from gmv.visualizer.character import toned_palette
+    from gmv.visualizer.themes.radiant_palette import KEYS as ROLES
+
+    plain = raw(busy, show=0)
+    result["character at rest difference"] = float(
+        np.abs(raw(values(response=replace(BASELINE, turbulence=0.0, character=0.0), playing=KEYS), show=0) - plain).max()
+    )
+    rough = raw(values(response=replace(BASELINE, turbulence=1.0), playing=KEYS), show=0)
+    result["turbulence picture change"] = float(np.abs(rough - plain).mean())
+    result["turbulence light ratio"] = float(rough.mean() / max(1e-6, plain.mean()))
+    result["turbulence repeat difference"] = float(
+        np.abs(raw(values(response=replace(BASELINE, turbulence=1.0), playing=KEYS), show=0) - rough).max()
+    )
+    drifted = light(picture(values(response=replace(BASELINE, drift=5.0)), ("plasma_field",)))
+    later5 = light(picture(values(now=12.3 + 5.0), ("plasma_field",)))
+    result["drift equals later audio time"] = float(np.abs(drifted - later5).max())
+    voice = light(picture(values(playing=("vocals",)), ("instruments",)))
+    bodied = light(picture(values(response=replace(BASELINE, character=1.5), playing=("vocals",)), ("instruments",)))
+    frayed = light(picture(values(response=replace(BASELINE, turbulence=1.0), playing=("vocals",)), ("instruments",)))
+    result["vocals light"], result["vocals light with character"] = float(voice.mean()), float(bodied.mean())
+    result["vocals change with turbulence"] = float(np.abs(frayed - voice)[zones["vocals"]].mean())
+    silent = light(picture(values(response=replace(BASELINE, character=2.0, turbulence=1.0)), ("instruments",)))
+    result["vocal zone light without a voice, character high"] = float(silent[zones["vocals"]].mean())
+    toned = replace(BASELINE, tone="#f43f5e", tone_mix=0.5, voice="#ffb3c1", character=1.0)
+    hot = toned_palette(palette, ROLES, toned)
+    view_c, base_c = view_of(lay, geometry)
+    found_c = frame.values(lay, view_c, hot, toned, size=(WIDTH, HEIGHT), area=(0, HEIGHT), spectrum=base_c,
+                           instrument=lambda key: hot[key])  # fmt: skip
+    result["field tint plain"] = tint(picture(base, ("plasma_field",)))
+    result["field tint toned"] = tint(picture(found_c, ("plasma_field",)))
+
     # -- smoke: alive on its own, and moved by beats --------------------------------------------------
     smoke_zone = (radius > rim + 0.08) & (radius < rim + 0.9)
 

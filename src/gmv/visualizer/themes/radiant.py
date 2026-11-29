@@ -335,8 +335,9 @@ class Radiant:
     def paint_layers(self, canvas, painter, lay, active):
         """The instruments, each by its own layer, in its band, in its Radiant colour."""
         state = canvas.state
+        toned = canvas.radiant_colours()
         for layer, (low, high) in zip(active, lay.bands, strict=True):
-            colour = self.instrument(layer.key)
+            colour = toned[layer.key] if layer.key in INSTRUMENTS else self.instrument(layer.key)
             live = state.live.get(layer.key)
             presence = min(1.0, live.weight) if live is not None and live.t is not None else 0.0
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -354,7 +355,7 @@ class Radiant:
         """One frame of the moving picture, over the atmosphere: the QPainter Radiant,
         drawn when the graphics card does not draw Radiant (no OpenGL 3.3, a failure, or
         effects switched off). Never called while the GPU renderer owns the view."""
-        colours = self.palette
+        colours = canvas.radiant_colours()  # the palette, or it taken towards the character
         self.painted += 1
         response = canvas.response
         running = canvas.condition in ("live", "replay") and canvas.now is not None
