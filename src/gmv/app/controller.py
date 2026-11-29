@@ -314,3 +314,37 @@ class SessionController:
         if engine.error:
             lines["Error"] = engine.error
         return lines
+
+    def capture_summary(self, pending=None):
+        """What GMV is capturing now, for the media-session diagnostic: the source, the
+        engine's own state and the level of the newest analysed frame. Read only; nothing
+        about capture changes. ``pending`` is the settings the next start would use."""
+        if self.replaying is not None:
+            return {
+                "source": f"Replay of {self.replaying.title}",
+                "state": "replaying",
+                "detail": "a recorded session is replayed; nothing is captured",
+                "live": False,
+                "level_dbfs": None,
+                "silent": None,
+            }
+        engine, settings = self.engine, pending or self.settings
+        if engine is None or not self.running:
+            return {
+                "source": settings.source_label() if settings else "none",
+                "state": "stopped",
+                "detail": f"not capturing{f' ({engine.error})' if engine and engine.error else ''}",
+                "live": False,
+                "level_dbfs": None,
+                "silent": None,
+            }
+        latest = engine.latest
+        return {
+            "source": self.settings.source_label(),
+            "state": engine.state,
+            "detail": engine.detail,
+            "live": self.settings.source != "file",
+            "level_dbfs": round(latest.short_term_loudness_dbfs, 1) if latest else None,
+            "silent": latest.silence if latest else None,
+            "format": f"{latest.sample_rate} Hz, {latest.channels} channels" if latest else None,
+        }
