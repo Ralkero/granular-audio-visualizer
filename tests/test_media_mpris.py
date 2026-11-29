@@ -157,6 +157,22 @@ def test_status_metadata_and_track_id_changes_are_followed(bus, media):
     player.quit()
 
 
+def test_a_new_track_sent_in_pieces_over_d_bus_is_one_change(bus, media):
+    player = FakePlayer(bus, "fakespotify", status="Playing").start()
+    backend, monitor = media()
+    assert event(monitor, "first_read")
+    # As a browser did on real playback: the new ID, then the title, then the artist, each
+    # in a signal of its own.
+    player.change(Metadata=metadata(track="2"))
+    player.change(Metadata=metadata(track="2", title="Second Song"))
+    player.change(Metadata=metadata(track="2", title="Second Song", artists=("Other Artist",)))
+    assert wait_for(lambda: kinds(monitor, SPOTIFY_LIKE).count("late_details") == 2)
+    assert kinds(monitor, SPOTIFY_LIKE).count("track_id") == 1
+    assert "track_change" not in kinds(monitor, SPOTIFY_LIKE)
+    assert monitor.evidence_counts() == {"strong": 1, "moderate": 0, "weak": 0}
+    player.quit()
+
+
 def test_missing_metadata_and_a_player_with_no_track(bus, media):
     bare = FakePlayer(bus, "bare", properties={"PlaybackStatus": "Stopped", "Metadata": {}}).start()
     partial = FakePlayer(bus, "partial", status="Playing",

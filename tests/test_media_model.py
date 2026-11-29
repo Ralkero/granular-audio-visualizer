@@ -212,6 +212,59 @@ def test_metadata_that_arrives_after_playback_starts(monitor, clock):
     assert "a track ID appeared" in monitor.events[-1].note
 
 
+def test_a_track_change_sent_in_pieces_is_counted_once(monitor, clock):
+    key = read(monitor).key
+    clock.advance(30)
+    # A browser's pattern on real playback: the new ID first, then title, then artist.
+    monitor.properties(key, {"track": song(3, title="Song 1")})
+    clock.advance(0.011)
+    monitor.properties(key, {"track": song(3)})
+    monitor.properties(key, {"track": song(3, artists=("Other Artist",))})
+    assert kinds(monitor)[-3:] == ["track_id", "late_details", "late_details"]
+    assert "not a new track" in monitor.events[-1].note
+    assert monitor.evidence_counts() == {"strong": 1, "moderate": 0, "weak": 0}
+    assert monitor.players[key].id_unreliable == 0
+    # Skipping again at once is a new track all the same: its ID is new.
+    clock.advance(0.3)
+    monitor.properties(key, {"track": song(4)})
+    assert kinds(monitor)[-1] == "track_id"
+    # After the settling time, a new title under the same ID is a change of its own.
+    clock.advance(5)
+    monitor.properties(key, {"track": song(4, title="Renamed")})
+    assert kinds(monitor)[-1] == "track_change"
+    assert monitor.evidence_counts() == {"strong": 2, "moderate": 1, "weak": 0}
+
+
+def test_a_title_followed_by_its_track_id_is_one_strong_change(monitor, clock):
+    key = read(monitor).key
+    clock.advance(30)
+    monitor.properties(key, {"track": song(1, title="Song 2")})  # the old ID, a new title
+    clock.advance(0.02)
+    monitor.properties(key, {"track": song(2)})  # and the new ID just after
+    assert kinds(monitor)[-2:] == ["track_change", "track_id"]
+    assert "counted once" in monitor.events[-1].note
+    assert monitor.evidence_counts() == {"strong": 1, "moderate": 0, "weak": 0}
+    player = monitor.players[key]
+    assert player.evidence[MODERATE] == 0 and player.evidence[STRONG] == 1
+    assert player.id_unreliable == 0
+
+
+def test_without_track_ids_a_title_and_artist_sent_apart_are_one_change(monitor, clock):
+    key = read(monitor, track=song(1, usable=False)).key
+    clock.advance(30)
+    monitor.properties(key, {"track": song(2, usable=False)})
+    clock.advance(0.05)
+    monitor.properties(key, {"track": song(2, usable=False, artists=("Someone Else",))})
+    assert kinds(monitor)[-2:] == ["track_change", "late_details"]
+    assert monitor.evidence_counts()["moderate"] == 1
+    # After "no current track", what comes next is a track of its own, however soon.
+    monitor.properties(key, {"track": Track()})
+    clock.advance(0.05)
+    monitor.properties(key, {"track": song(3, usable=False)})
+    assert kinds(monitor)[-2:] == ["no_track", "track_change"]
+    assert monitor.evidence_counts()["moderate"] == 2
+
+
 def test_selection_is_manual_and_never_switches_when_another_player_starts(monitor, clock):
     a = read(monitor, key="org.mpris.MediaPlayer2.a", status="Paused").key
     assert monitor.selected is None  # even a single player is not chosen for the person

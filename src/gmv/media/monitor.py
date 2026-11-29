@@ -28,6 +28,12 @@ NOTABLE_DRIFT_S = 0.25
 STUCK_POLLS = 3
 # Without a position answer for this long, a running estimate is shown as stale.
 STALE_S = 5.0
+# Players send a new track's details in pieces: a browser was seen sending the new track ID
+# first and the title and artist about 11 ms later, each in a signal of its own. A title or
+# artist that changes this soon after a track change, with the same track ID (or still
+# none), completes that change instead of starting another; a track ID that follows a
+# title change this soon is the same change, now with strong evidence.
+SETTLE_S = 1.0
 TITLES = {
     "discovered": "Player discovered",
     "first_read": "First reading",
@@ -43,6 +49,7 @@ TITLES = {
     "no_track": "No current track",
     "track_id": "Track ID changed",
     "track_change": "Track changed (by metadata)",
+    "late_details": "Track details completed (same change)",
     "position_reset": "Position returned to the start",
     "seek": "Seek detected",
     "resync": "Position resynchronized",
@@ -53,6 +60,11 @@ TITLES = {
     "ambiguous": "Several players playing",
     "error": "Error",
 }
+
+
+def usable_id(track):
+    """The track's ID when it tells tracks apart, else None."""
+    return track.track_id if track is not None and track.track_id_usable else None
 
 
 @dataclass(frozen=True)
@@ -152,6 +164,10 @@ class Player:
         self.expect_jump = True  # the next answer may legitimately differ (new track)
         self.pending = None  # monotonic time of the position query in flight
         self.same_reports = 0
+        # The last track change, for details that arrive in pieces: when (monotonic), its
+        # evidence, the track ID before and after it (None when not usable), and whether it
+        # was counted as an unreliable ID.
+        self.change = None
 
     def moved(self, now, expect_jump=False):
         """An event moved the clock: the next answer is not steady progress."""
@@ -408,7 +424,10 @@ class MediaMonitor:
             )
             return
         if change.kind == "cleared":
+            player.change = None  # whatever comes next is a track of its own
             self.log("no_track", key, *described, note=change.reason, now=now)
+            return
+        if self.completes_change(player, change, before, track, described, now):
             return
         # The track changed: the position starts again, and is asked for at once.
         player.evidence[change.evidence] += 1
@@ -416,9 +435,59 @@ class MediaMonitor:
             player.id_unreliable += 1
         kind = "track_id" if change.evidence == STRONG else "track_change"
         self.log(kind, key, *described, evidence=change.evidence, note=change.reason, now=now)
+        player.change = {
+            "at": now,
+            "evidence": change.evidence,
+            "before_id": usable_id(before),
+            "after_id": usable_id(track),
+            "id_unreliable": change.id_unreliable,
+        }
         player.clock.set(position if position is not None else 0.0, now)
         player.moved(now, expect_jump=True)
         self.request_position(player)
+
+    def completes_change(self, player, change, before, track, described, now):
+        """Whether a track change is the rest of the one just logged (see ``SETTLE_S``);
+        if so it is logged as such and not counted again."""
+        last = player.change
+        if last is None or now - last["at"] > SETTLE_S:
+            return False
+        after_ms = f"{(now - last['at']) * 1000:.0f} ms"
+        if change.evidence == MODERATE and usable_id(track) == last["after_id"]:
+            self.log(
+                "late_details",
+                player.key,
+                *described,
+                note=f"{change.reason} ({', '.join(change.fields)}), {after_ms} after the "
+                "track change: the rest of that change, not a new track",
+                now=now,
+            )
+            return True
+        if (
+            change.evidence == STRONG
+            and last["evidence"] == MODERATE
+            and last["before_id"] is not None
+            and last["before_id"] == last["after_id"] == usable_id(before)
+        ):
+            # The title changed first and the ID followed: one change, now strong. Its
+            # moderate count is taken back, so the change is counted once.
+            player.evidence[MODERATE] -= 1
+            self.evidence[MODERATE] -= 1
+            if last["id_unreliable"]:
+                player.id_unreliable -= 1
+            player.evidence[STRONG] += 1
+            self.log(
+                "track_id",
+                player.key,
+                *described,
+                evidence=STRONG,
+                note=f"the track ID changed {after_ms} after the title or artist: the same "
+                "track change, now with strong evidence (counted once)",
+                now=now,
+            )
+            last.update(evidence=STRONG, after_id=usable_id(track), id_unreliable=False)
+            return True
+        return False
 
     def status(self, player, status, now):
         before = player.status
