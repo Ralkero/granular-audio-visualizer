@@ -165,6 +165,11 @@ def main():
             }
             if intervals
             else None,
+            # How many frames took each whole number of milliseconds: shows whether a rate is
+            # held evenly or is a mix of one, two and three refreshes of the display.
+            "interval_histogram_ms": histogram(window.canvas.perf.series["frame interval"].values)
+            if intervals
+            else None,
             "frames_per_second": round(
                 (window.canvas.painted - warm.get("painted", 0)) / elapsed, 1
             ),
@@ -203,6 +208,13 @@ def main():
             QTimer.singleShot(second * 1000, lambda s=second: on_display(window).save(str(folder / f"t{s:03d}.png")))
     QTimer.singleShot(int(args.seconds * 1000), finish)
     return app.exec()
+
+
+def histogram(values):
+    counts = {}
+    for value in values:
+        counts[round(value)] = counts.get(round(value), 0) + 1
+    return {str(key): counts[key] for key in sorted(counts)}
 
 
 def on_display(window):

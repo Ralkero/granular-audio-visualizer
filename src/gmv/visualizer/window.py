@@ -18,6 +18,7 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QImage,
     QLinearGradient,
     QPainter,
     QPen,
@@ -123,6 +124,41 @@ def spectrum_colors(count, share=0.0):
     return colours
 
 
+STROKED_MOST = 6  # up to this many circles are stroked one by one; more are drawn as one picture
+
+
+def ring_profile(bands, step=0.25):
+    """Concentric circles drawn one over another, as one function of the distance from their
+    centre: what ``Canvas.draw_waves`` draws when there are many. ``bands``: (radius, line
+    width, QColor, alpha) in drawing order, in pixels. Returns the colour at every ``step``
+    of a pixel from the centre outwards, as premultiplied 32-bit ARGB numbers (zero beyond
+    the outermost circle), or None when there is nothing to draw.
+
+    Each line has a soft edge one pixel wide, as an antialiased stroke has, and where lines
+    overlap the later one is laid over the earlier, as painting them in turn does."""
+    lines = [(radius, width, colour, share) for radius, width, colour, share in bands if share > 0.002 and width > 0]
+    if not lines:
+        return None
+    radius, width, share = (np.array(column, dtype=float) for column in zip(*((r, w, a) for r, w, _c, a in lines), strict=True))
+    paint = np.array([(c.redF(), c.greenF(), c.blueF()) for _r, _w, c, _a in lines])
+    low, high = radius - width / 2 - 0.5, radius + width / 2 + 0.5  # where each line's soft edges begin and end
+    at = np.arange(0.0, float(high.max()) + step, step)
+    # Only the lines' own stretches are worked out: (line, distance) pairs laid out flat.
+    first = np.clip(np.floor(low / step).astype(int), 0, len(at) - 1)
+    last = np.clip(np.ceil(high / step).astype(int), 0, len(at) - 1)
+    red, green, blue, cover = (np.zeros(len(at)) for _ in range(4))  # premultiplied
+    for index in range(len(lines)):
+        part = slice(first[index], last[index] + 1)
+        here = share[index] * np.clip(np.minimum(at[part] - low[index], high[index] - at[part]), 0.0, 1.0)
+        keep = 1.0 - here
+        red[part] = red[part] * keep + paint[index, 0] * here
+        green[part] = green[part] * keep + paint[index, 1] * here
+        blue[part] = blue[part] * keep + paint[index, 2] * here
+        cover[part] = cover[part] * keep + here
+    channel = [np.round(np.clip(values, 0.0, 1.0) * 255.0).astype(np.uint32) for values in (cover, red, green, blue)]
+    return (channel[0] << 24) | (channel[1] << 16) | (channel[2] << 8) | channel[3]
+
+
 def automatic_rate(refresh):
     """Frames per second for a display refreshing ``refresh`` times a second: that rate
     divided by a whole number, as near 66 as it gets. 60 Hz gives 60, 120 Hz 60, 144 Hz 72,
@@ -220,6 +256,7 @@ class Canvas(canvas_base()):
         # the character of the music applied to it while that is switched on (``response``).
         self.base_response = self._drawn_response = BASELINE
         # Off for a bare view; the application switches it on (its setting's default).
+        self._ring_map = None  # distances from the waves' centre, per size (draw_waves)
         self.character_enabled = False
         self.character_strength = 1.0
         self._toned_palette = None
@@ -541,7 +578,7 @@ class Canvas(canvas_base()):
                 with timed("layers"):
                     self.draw_layers(painter, spectrum, active)
             if field:
-                with timed("field"):
+                with timed("waves"):
                     self.draw_waves(painter, spectrum)
                 painter.restore()
             if self.static:
@@ -685,7 +722,11 @@ class Canvas(canvas_base()):
         wave, front = QColor(colours.rgb("shockwave", "primary")), QColor(colours.rgb("shockwave", "highlight"))
         strength = colours.alpha("shockwave", "primary")
         fringe = response.chroma * colours.alpha("distortion", "primary")
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Every wave is a circle round the same centre, so all of them together are one
+        # function of the distance from it: they are worked out as that (``ring_profile``)
+        # and drawn as a single radial fill. Stroking each circle on its own costs more
+        # than half a millisecond a circle, and a dense passage has dozens ringing at once.
+        bands = []
         for age, hit, predicted in self.rings:
             progress = age / 0.7
             power = response.shock * hit * (1.0 - progress) * (0.55 if predicted else 1.0)
@@ -693,17 +734,48 @@ class Canvas(canvas_base()):
                 continue
             radius = far * (0.06 + 0.94 * progress)
             width = self.scale * (2.0 + 12.0 * power)
-            painter.setPen(QPen(alpha(wave, min(1.0, 0.55 * power * strength)), width))
-            painter.drawEllipse(centre, radius, radius)
+            bands.append((radius, width, wave, min(1.0, 0.55 * power * strength)))
             if power > 0.2:  # the bright front, for the stronger waves
-                painter.setPen(QPen(alpha(front, min(1.0, 0.8 * power * colours.alpha("shockwave", "highlight"))), max(1.0, width * 0.18)))
-                painter.drawEllipse(centre, radius + width * 0.5, radius + width * 0.5)
+                bands.append((radius + width * 0.5, max(1.0, width * 0.18), front,
+                              min(1.0, 0.8 * power * colours.alpha("shockwave", "highlight"))))  # fmt: skip
             if fringe > 0.15 and power > 0.2:
                 apart = width * 0.5 + self.scale * 10.0 * fringe
-                painter.setPen(QPen(alpha(QColor(colours.rgb("distortion", "primary")), min(1.0, 0.6 * power * fringe)), max(1.0, width * 0.3)))
-                painter.drawEllipse(centre, radius + apart, radius + apart)
-                painter.setPen(QPen(alpha(QColor(colours.rgb("distortion", "secondary")), min(1.0, 0.6 * power * fringe)), max(1.0, width * 0.3)))
-                painter.drawEllipse(centre, max(1.0, radius - apart), max(1.0, radius - apart))
+                share, thick = min(1.0, 0.6 * power * fringe), max(1.0, width * 0.3)
+                bands.append((radius + apart, thick, QColor(colours.rgb("distortion", "primary")), share))
+                bands.append((max(1.0, radius - apart), thick, QColor(colours.rgb("distortion", "secondary")), share))
+        self.perf.add("wave circles", len(bands))
+        if len(bands) <= STROKED_MOST:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for radius, width, colour, share in bands:
+                painter.setPen(QPen(alpha(colour, share), width))
+                painter.drawEllipse(centre, radius, radius)
+            return
+        ratio = self.devicePixelRatioF()
+        profile = ring_profile([(radius * ratio, width * ratio, colour, share) for radius, width, colour, share in bands])
+        if profile is None:
+            return
+        # How far every pixel of the view is from the centre, in quarter pixels: worked out
+        # once per size and centre. A frame's picture is then one look-up per pixel.
+        wide, tall = round(self.width() * ratio), round(self.height() * ratio)
+        key = (wide, tall, round(centre.x() * ratio * 4), round(centre.y() * ratio * 4))
+        if self._ring_map is None or self._ring_map[0] != key:
+            across = (np.arange(wide) + 0.5 - centre.x() * ratio) ** 2
+            down = (np.arange(tall) + 0.5 - centre.y() * ratio) ** 2
+            self._ring_map = (key, np.round(np.sqrt(down[:, None] + across[None, :]) * 4.0).astype(np.intp))
+        distances = self._ring_map[1]
+        table = np.zeros(max(len(profile), int(distances.max()) + 1), dtype=np.uint32)
+        table[: len(profile)] = profile
+        # Only the rows the outermost circle reaches.
+        reach = len(profile) / 4.0
+        top = max(0, int(centre.y() * ratio - reach))
+        bottom = min(tall, int(centre.y() * ratio + reach) + 1)
+        if bottom <= top:
+            return
+        pixels = np.ascontiguousarray(table[distances[top:bottom]])
+        picture = QImage(pixels.data, wide, bottom - top, wide * 4, QImage.Format.Format_ARGB32_Premultiplied)
+        picture.setDevicePixelRatio(ratio)
+        painter.drawImage(QPointF(0.0, top / ratio), picture)
+        del picture  # before the numbers it was looking at go
 
     def state_parts(self, effect, role):
         """(colour, share) of every energy state the blend is in now: for pictures as large as
