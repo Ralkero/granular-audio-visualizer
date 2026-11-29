@@ -5,6 +5,7 @@ the real backend and monitor, but players of the test's own. No test touches the
 bus or a real player."""
 
 import json
+from pathlib import Path
 
 import pytest
 import shiboken6
@@ -263,12 +264,15 @@ def test_stopping_the_backend_disconnects_everything(bus, media):
     player = FakePlayer(bus, "fakespotify", status="Playing").start()
     backend, monitor = media()
     assert event(monitor, "first_read")
+    socket_folder = Path(backend.decoder.folder)
+    assert socket_folder.is_dir() and backend.decoder.decoded >= 2  # both readings went through it
     backend.stop()
     count = monitor.total_events
     player.change(PlaybackStatus="Paused")
     player.quit()
     settle(0.3)
     assert monitor.total_events == count and backend.links == {}
+    assert not socket_folder.exists()  # the decoder's socket leaves nothing behind
 
 
 def test_the_window_shows_the_sessions_and_exports_a_report(bus, media, tmp_path, monkeypatch):

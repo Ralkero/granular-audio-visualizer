@@ -26,6 +26,7 @@ be dictionaries go to the decoder's typed slot.
 """
 
 import os
+import shutil
 import tempfile
 import time
 from collections import deque
@@ -342,8 +343,13 @@ class Decoder(QObject):
         self.numbers = count(1)
         self.peer = self.receiver = None
         self.decoded = self.expired = 0
-        folder = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
-        self.server = QDBusServer(f"unix:dir={folder}", self)
+        # A folder of its own for the socket, removed on close: libdbus leaves the socket
+        # file behind. The runtime folder is the user's alone and is emptied at log-out.
+        parent = os.environ.get("XDG_RUNTIME_DIR")
+        self.folder = tempfile.mkdtemp(
+            prefix="gmv-media-", dir=parent if parent and os.path.isdir(parent) else None
+        )
+        self.server = QDBusServer(f"unix:dir={self.folder}", self)
         self.server.newConnection.connect(self.accepted)
         self.name = f"gmv-media-decoder-{next(_names)}"
         self.client = QDBusConnection.connectToPeer(self.server.address(), self.name)
@@ -449,6 +455,7 @@ class Decoder(QObject):
         QDBusConnection.disconnectFromPeer(self.name)
         server, self.server = self.server, None
         destroy(server)
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 # -- one player ----------------------------------------------------------------------------------
