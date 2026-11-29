@@ -22,9 +22,12 @@ vec3 bass(float r, float a, vec2 dir) {
     float across = (r - ring) / thick;
     float body = exp(-across * across * 1.4);
     vec2 drift = vec2(cos(phase), sin(phase)) * 1.4;
-    float grain = 0.45 + 0.85 * fbm(vec3(dir * 5.0 + drift, r * 11.0));
-    float veins = pow(ridged(vec3(dir * 9.0 - drift, r * 16.0)), 3.0);
-    float light = body * (grain * (0.22 + 1.0 * power + 0.5 * swell) + veins * power * 0.8);
+    float light = 0.0;
+    if (body > FAINT) {  // in the ring's body: elsewhere its texture is times nothing
+        float grain = 0.45 + 0.85 * fbm(vec3(dir * 5.0 + drift, r * 11.0));
+        float veins = pow(ridged(vec3(dir * 9.0 - drift, r * 16.0)), 3.0);
+        light = body * (grain * (0.22 + 1.0 * power + 0.5 * swell) + veins * power * 0.8);
+    }
     // Pressure waves of the note onsets.
     float waves = 0.0;
     for (int i = 0; i < 4; i++) {

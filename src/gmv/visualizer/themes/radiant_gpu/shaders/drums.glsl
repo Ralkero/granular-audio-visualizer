@@ -29,14 +29,17 @@ vec3 drums(float r, float a, vec2 dir) {
         low += power.x * exp(-pow((r - front) / (0.010 + 0.035 * gone), 2.0)) * pow(1.0 - gone, 1.6);
         // mid: sparks
         float short_life = clamp(age / 0.2, 0.0, 1.0);
-        float sparks = pow(ridged(vec3(dir * 17.0 + own * 31.0, r * 3.5 + own * 7.0)), 5.0);
-        float burst = exp(-pow((r - (rest + height * 0.4)) / (height * (0.35 + 0.5 * short_life)), 2.0));
-        mid += power.y * sparks * burst * pow(1.0 - short_life, 1.5) * 2.2;
+        float burst = exp(-pow((r - (rest + height * 0.4)) / (height * (0.35 + 0.5 * short_life)), 2.0))
+                    * power.y * pow(1.0 - short_life, 1.5) * 2.2;
+        if (burst > FAINT)  // a mid hit still sparking, and here
+            mid += burst * pow(ridged(vec3(dir * 17.0 + own * 31.0, r * 3.5 + own * 7.0)), 5.0);
         // high: points
         float brief = clamp(age / 0.13, 0.0, 1.0);
-        vec3 cell = floor(vec3(a * 46.0, r * 120.0, own * 97.0));
-        float point = step(0.90, hash13(cell)) * exp(-pow((r - (u_band_drums.y - height * 0.12)) / (height * 0.3), 2.0));
-        high += power.z * point * (1.0 - brief) * 1.8;
+        float fine = power.z * (1.0 - brief) * 1.8 * exp(-pow((r - (u_band_drums.y - height * 0.12)) / (height * 0.3), 2.0));
+        if (fine > FAINT) {
+            vec3 cell = floor(vec3(a * 46.0, r * 120.0, own * 97.0));
+            high += fine * step(0.90, hash13(cell));
+        }
     }
     float idle = exp(-pow((r - rest) / 0.003, 2.0)) * 0.10;
     vec3 heavy = c_drums * 0.85;                         // the low region a shade darker

@@ -25,3 +25,4 @@ their own, no frame counter, no random numbers. The same ``frame`` gives the sam
 
 SHADERS = ("plasma_field", "smoke", "formations", "instruments", "filaments", "core")  # the scene, in drawing order
 POST = ("bloom_extract", "blur", "composite")
+PRE = ("position",)  # worked out once for all the scene passes, when the picture is being moved

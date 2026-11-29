@@ -36,8 +36,6 @@ void main() {
     vec2 warp = vec2(fbm(where), fbm(where + vec3(5.2, 1.3, 2.8))) - 0.5;
     warp *= 1.0 + 1.1 * u_low * u_motion;
     float clouds = fbm(vec3((q + 0.95 * warp) * 2.1, u_time * 0.08 + u_seed * 1.7));
-    float veins = ridged(vec3((q + 1.35 * warp) * 4.3, u_time * 0.14 + u_seed));
-    float threads = ridged(vec3((q + 0.6 * warp) * 9.0, u_time * 0.22 + 3.0));
 
     // Where the plasma is: a corona whose outer edge is as ragged as the clouds.
     float edge = u_rim + 0.10 + 0.34 * clouds * (0.55 + 0.55 * lively + 0.45 * u_low);
@@ -47,14 +45,18 @@ void main() {
     float present = corona + 0.16 * between + 0.03 * inside;
 
     float density = smoothstep(0.42, 0.78, clouds);  // voids where the clouds thin out
-    float body = density * sqrt(density) * (0.42 + 0.95 * lively);
-    float light = pow(veins, 3.0) * density * (0.45 + 0.6 * lively + 1.3 * u_high)
-                + pow(threads, 5.0) * density * (0.15 + 1.2 * u_high) * 0.7;
-
-    vec3 colour = mix(c_plasma_secondary, c_plasma_primary, smoothstep(0.42, 0.82, clouds)) * body
-                + mix(c_plasma_primary, c_plasma_highlights, 0.3) * light * 1.2
-                + c_plasma_highlights * shock * density * 0.9;
-    colour *= present * u_shine;
+    vec3 colour = vec3(0.0);
+    if (present * density > 0.0) {  // only where there is plasma are its veins worked out
+        float veins = ridged(vec3((q + 1.35 * warp) * 4.3, u_time * 0.14 + u_seed));
+        float threads = ridged(vec3((q + 0.6 * warp) * 9.0, u_time * 0.22 + 3.0));
+        float body = density * sqrt(density) * (0.42 + 0.95 * lively);
+        float light = pow(veins, 3.0) * density * (0.45 + 0.6 * lively + 1.3 * u_high)
+                    + pow(threads, 5.0) * density * (0.15 + 1.2 * u_high) * 0.7;
+        colour = mix(c_plasma_secondary, c_plasma_primary, smoothstep(0.42, 0.82, clouds)) * body
+               + mix(c_plasma_primary, c_plasma_highlights, 0.3) * light * 1.2
+               + c_plasma_highlights * shock * density * 0.9;
+        colour *= present * u_shine;
+    }
 
     // The two hazes, and the glow in the leading instrument's colour.
     colour += c_atmosphere_primary * 0.11 * exp(-r * r / 0.85);

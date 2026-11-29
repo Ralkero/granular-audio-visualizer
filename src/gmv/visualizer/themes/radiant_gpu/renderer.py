@@ -32,7 +32,7 @@ from PySide6.QtOpenGL import (
     QOpenGLVertexArrayObject,
 )
 
-from . import POST, SHADERS, resources
+from . import POST, PRE, SHADERS, resources
 from .resources import ShaderError
 
 SCENE_SCALE = 0.7  # the scene's size as a share of the target's (measured: see the docs)
@@ -44,8 +44,23 @@ GL_FRAMEBUFFER, GL_COLOR_BUFFER_BIT = 0x8D40, 0x4000
 GL_TEXTURE_2D, GL_TEXTURE0, GL_LINEAR, GL_CLAMP_TO_EDGE = 0x0DE1, 0x84C0, 0x2601, 0x812F
 GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER = 0x2801, 0x2800
 GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T = 0x2802, 0x2803
-GL_RGBA16F, GL_RGBA8 = 0x881A, 0x8058
+GL_RGBA16F, GL_RGBA8, GL_RGBA32F = 0x881A, 0x8058, 0x8814
+GL_NEAREST = 0x2600
 GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION = 0x1F00, 0x1F01, 0x1F02, 0x8B8C
+
+
+NO_POSITIONS = {"u_positions_ready": 0}
+
+
+def moving(values):
+    """Whether anything moves the picture in this frame: the character's turbulence, the
+    energy state's flow, or an onset's wave. Only then is looking the positions up once for
+    all the passes cheaper than each pass working its own out."""
+    return (
+        values.get("u_turbulence", 0.0) > 0.001
+        or values.get("u_warp", 0.0) > 0.001
+        or (values.get("u_shock", 0.0) > 0.001 and values.get("u_onset_count", 0) > 0)
+    )
 
 
 class PlasmaRenderer:
@@ -62,6 +77,7 @@ class PlasmaRenderer:
         self._timing = False
         self.cpu_ms = self.gpu_ms = None  # of the last frame measured
         self.frames = 0
+        self.shared_positions = 0  # frames whose positions were worked out once for all passes
 
     # -- resources -----------------------------------------------------------------------------
 
@@ -79,7 +95,7 @@ class PlasmaRenderer:
                      ("glsl", GL_SHADING_LANGUAGE_VERSION))  # fmt: skip
             self.info = {name: str(self.gl.glGetString(code) or "") for name, code in names}
             vertex = resources.vertex(self.folder)
-            for name in SHADERS + POST:
+            for name in PRE + SHADERS + POST:
                 self.programs[name] = self._program(name, vertex, resources.fragment(name, self.folder))
                 self.locations[name] = {}
             self.vao = QOpenGLVertexArrayObject()
@@ -129,7 +145,7 @@ class PlasmaRenderer:
         self.context = self.gl = None
         self.ready = False
 
-    def _buffer(self, name, width, height, internal):
+    def _buffer(self, name, width, height, internal, filtering=GL_LINEAR):
         form = QOpenGLFramebufferObjectFormat()
         form.setInternalTextureFormat(internal)
         buffer = QOpenGLFramebufferObject(QSize(max(1, width), max(1, height)), form)
@@ -138,7 +154,7 @@ class PlasmaRenderer:
         gl = self.gl
         gl.glBindTexture(GL_TEXTURE_2D, buffer.texture())
         for parameter, value in (
-            (GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
+            (GL_TEXTURE_MIN_FILTER, filtering), (GL_TEXTURE_MAG_FILTER, filtering),
             (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE),
         ):  # fmt: skip
             gl.glTexParameteri(GL_TEXTURE_2D, parameter, value)
@@ -158,11 +174,14 @@ class PlasmaRenderer:
             "wide a": (scene[0] // 4, scene[1] // 4), "wide b": (scene[0] // 4, scene[1] // 4),
         }  # fmt: skip
         self.buffers = {name: self._buffer(name, w, h, GL_RGBA16F) for name, (w, h) in sizes.items()}
+        # Where the moved picture is looked up: read back exactly, texel for pixel.
+        self.buffers["positions"] = self._buffer("positions", *scene, GL_RGBA32F, GL_NEAREST)
         self.size = key
 
     def memory(self):
-        """Bytes of video memory the buffers take (eight bytes a pixel)."""
-        return sum(b.width() * b.height() * 8 for b in self.buffers.values())
+        """Bytes of video memory the buffers take (eight bytes a pixel, sixteen for the
+        positions)."""
+        return sum(b.width() * b.height() * (16 if name == "positions" else 8) for name, b in self.buffers.items())
 
     # -- drawing -------------------------------------------------------------------------------
 
@@ -237,9 +256,20 @@ class PlasmaRenderer:
         gl.glViewport(0, 0, scene.width(), scene.height())
         gl.glClearColor(0.0, 0.0, 0.0, 1.0)
         gl.glClear(GL_COLOR_BUFFER_BIT)
-        for name in SHADERS:
-            if only is None or name in only:
-                self._pass(name, scene.handle(), scene.width(), scene.height(), values, add=True)
+        drawn = [name for name in SHADERS if only is None or name in only]
+        textures = ()
+        if len(drawn) > 1 and moving(values):
+            # The picture is being moved: where each pixel looks it up is worked out once
+            # for all the passes instead of by each of them.
+            positions = buffers["positions"]
+            self._pass("position", positions.handle(), positions.width(), positions.height(), values | NO_POSITIONS)
+            textures = (("u_positions", positions.texture()),)
+            values = values | {"u_positions_ready": 1}
+            self.shared_positions += 1
+        else:
+            values = values | NO_POSITIONS
+        for name in drawn:
+            self._pass(name, scene.handle(), scene.width(), scene.height(), values, textures, add=True)
         source = scene
         for a, b in (("tight a", "tight b"), ("wide a", "wide b")):
             first, second = buffers[a], buffers[b]
