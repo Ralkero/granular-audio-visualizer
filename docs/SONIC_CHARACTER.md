@@ -740,3 +740,143 @@ following changes inside tracks as heard.
 6. Report back: the tracks (as you like to name them), which rows matched what you heard,
    which did not and when, whether "not enough signal" appeared where you expected, and whether
    the counters showed any dropped messages.
+
+## Phase C: character-responsive visuals
+
+Phase C lets the Sonic Character shape the picture in all three renderers. It adds **no new
+visual element per dimension**: one shared character response scales what the renderers already
+draw, gives the picture one colour direction, and gives the existing vocal layer its look.
+
+### One character response
+
+`gmv.visualizer.character.CharacterResponse` lives in the visual state beside
+`MusicalIntensity`. It feeds an unchanged Phase A `SonicCharacter` with the messages the view
+takes in and reads its short, medium and long windows every 0.25 s of audio time.
+
+- **Coverage.** A dimension counts in a window only with a confidence of 0.3 or more. A window
+  has a composite, the equal-weight average of its supported dimensions, only when four or more
+  of the seven are supported. An unsupported dimension is left out, never counted as zero.
+  Without a composite in the medium or long window there is no character response.
+- **Windows.** The colour direction is 60% long, 30% medium, 10% short (of those available):
+  the stable personality, adjusted as the arrangement changes. The dimension values that scale
+  the gains are 50% medium, 30% short, 20% long.
+- **Time.** Presence (whether there is a response at all) is eased over 2 s of audio time, the
+  dimension values over 1.5 s and the colour direction over 4 s, so it fades in, follows and
+  fades out without a jump, the same in replay and at any frame rate. No clock is read.
+- **The composite is a visual influence**, not a measurement of vocal intensity or emotion.
+
+`respond(base, strength, musical)` returns the same `Response` type every renderer already
+reads (`visualizer.response`), with:
+
+| Dimension | What it moves |
+|---|---|
+| Force | motion and impact in intense moments; bars lifted in a surge; the intensity colouring |
+| Brightness | shine, flash and bloom |
+| Pace | `drift`: the ambient motion's clock runs up to 0.6 s a second faster or slower |
+| Regularity | the breath of the core and the impact of pulses |
+| Roughness | `turbulence`: distortion of shapes; flash |
+| Density | plasma and glow |
+| Dynamics | the gap between calm and intense moments |
+
+The moment-to-moment `MusicalIntensity` decides *when*: above 0.45 it counts as a surge (gains
+rise in proportion to the character), below it as calm (gains are held a little under the
+base). So a forceful recording hits harder in its loud passages and a calm passage stays
+restrained. Every gain is bounded (0.45 to 2.5 times the base). With nothing to apply
+(switched off, strength 0, or no presence) `respond` returns the base response itself, so the
+picture is exactly what it was.
+
+The colour direction is one ramp from cool blue (calm, sparse sound) through violet and red to
+orange (forceful, dense, rough sound), given in 48 steps so pictures can be cached, and applied
+at up to half strength (80% at 200%). Colours are turned round the colour wheel, not mixed
+straight, so half-way between blue and red is a saturated violet.
+
+**Cost and ordering.** The view only notes messages for the character (an append); the tracker's
+work is done in order with a 2 ms budget per drawn frame. The view's intake of the stream is as
+fast as before, and what the character arrives at depends on the stream alone.
+
+### The three renderers
+
+All three read the same `Response` from the canvas (`Canvas.response`):
+
+- **Spectrum bars and Classic:** every existing gain; the spectrum's colours and the background
+  glow taken towards the colour direction; bars made ragged for rough sound by a ripple that is
+  a function of audio time.
+- **Radiant on the graphics card:** every existing gain; the palette taken towards the colour
+  direction (the ground hardly, plasma and atmosphere most, the other instruments a little);
+  one warp of the whole picture in `common.glsl` for `turbulence`; `drift` added to the audio
+  time the ambient motion reads. With the character at rest the picture is bit-for-bit the old
+  one.
+- **Radiant drawn by QPainter** (the fallback): the same gains and the same toned palette.
+
+### The vocal visualization
+
+The existing vocal layer is the one vocal visualization of every renderer. **Whether and how
+strongly it shows is the vocal activity alone** (the activity model's presence weight and the
+voice's level), as before; a high character composite never makes it appear. The character only
+changes its look: its colour (the vocal pink turned towards the colour direction), a soft body of
+light behind the strands, a ragged tremor for rough sound, and the pace of its weave. It reads the
+same vocal-activity signal a later A5.2 presence model would replace; nothing here depends on
+that research.
+
+### Controls
+
+Settings, under the visualizer options: **Character-responsive visuals** (on by default) and
+**Character strength** (0 to 200%, default 100%). Both are remembered. Off, everything is drawn
+as before. There are no per-dimension controls.
+
+### Tests
+
+`tests/test_character_visuals.py` (24), `tests/test_character_renderers.py` (12) and one test on
+the graphics card in `tests/test_radiant_plasma.py`: aggregation and coverage; no response before
+enough music or in silence; quiet sections; smooth transitions; frame spacing; determinism; each
+dimension's presentation property; intense against calm; dynamics; pace; strength; colour steps;
+the toned palette; every renderer drawing from the same response and picture-for-picture equality
+without it; an intense passage drawn stronger than a calm one; the vocal layer only with a
+detected voice; bounded catch-up; the controls and their persistence; on the graphics card: no
+change at rest, distortion without a change in overall light, drift equal to later audio time, the
+voice's body and grain, no voice without one, the plasma's tint. A bare view has the character
+off, so the whole earlier suite also shows that existing behaviour is unchanged.
+
+### Performance (measured on CachyOS, generated frames)
+
+`scripts/benchmark_character_visuals.py`, 1280×720 offscreen for the QPainter renderers, the same
+intense moment drawn 100 times; Radiant's shaders without a window on the RX 9070 XT, 20 frames
+with read-back.
+
+| Renderer | Character off | Character on |
+|---|---:|---:|
+| Spectrum bars, per frame | 1.9 ms | 1.6 ms |
+| Classic, per frame | 3.9 ms | 4.5 ms |
+| Radiant (QPainter), per frame | 4.7 ms | 5.8 ms |
+| Radiant (graphics card), 1920×1080 | 5.6 ms | 6.1 ms |
+| Radiant (graphics card), 2560×1440 | 9.6 ms | 10.2 ms |
+
+The character's own work is 95 µs per analysis frame (about 0.5% of one core at 50 frames a
+second, in the window's process, never in the capture or analysis path) and 19 µs per drawn frame
+for `respond`. These are stand-in measurements on generated frames, not live playback.
+
+### Limits
+
+- **Not yet seen on real playback.** The pictures and numbers come from generated frames. How it
+  looks on music the owner knows, and whether the strengths are right, is the next hands-on test.
+- Phase A's finding stands: two dense modern productions may get nearly the same character, so
+  nearly the same colour direction.
+- Track changes are still not detected: the colour direction follows a new track over a minute or
+  so.
+- Without activity-model weights the vocal layer is drawn pale and dotted, as before.
+- In Spectrum bars, history strips already drawn keep the colour they were drawn in until they
+  scroll out.
+- The gains and the colour ramp are first choices made by eye on generated pictures.
+
+### Comparing old and new by eye
+
+1. Start GMV, press **Start** and play music. Open **Settings**.
+2. Untick **Character-responsive visuals**: this is the old picture. Tick it: the new one. The
+   change fades in over about two seconds.
+3. Move **Character strength** to 200% to exaggerate it, and to 0% to remove it.
+4. Try each renderer: Spectrum bars, Radial with the Classic theme, Radial with Radiant.
+5. Listen for a quiet passage followed by a heavy one: the heavy one should hit harder, glow more
+   and distort; the quiet one should stay restrained.
+6. Watch the vocal layer: it should appear only while someone sings, in a colour related to the
+   rest of the picture.
+7. The Character button (C) still opens the monitor, to compare the values with what you see.

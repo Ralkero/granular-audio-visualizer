@@ -38,6 +38,7 @@ it lags a little and catches up; if more than ``PENDING`` messages ever wait, th
 left out, as after a capture gap.
 """
 
+import colorsys
 import math
 from collections import deque
 from dataclasses import replace
@@ -87,10 +88,25 @@ def lighter(colour, share):
 
 
 def blend(a, b, share):
-    """``a`` mixed towards ``b`` by ``share`` (display values; for small tints)."""
-    one = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
-    two = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * share):02x}" for x, y in zip(one, two, strict=True))
+    """``a`` taken towards ``b`` by ``share``, round the colour wheel: the hue turns the short
+    way and the saturation and brightness move in step, so a colour half-way between blue and
+    red is a saturated violet, not the grey-pink a straight mix would give. A colour without
+    a hue of its own (grey, near black) takes the other's."""
+    one = colorsys.rgb_to_hsv(*(int(a[i : i + 2], 16) / 255.0 for i in (1, 3, 5)))
+    two = colorsys.rgb_to_hsv(*(int(b[i : i + 2], 16) / 255.0 for i in (1, 3, 5)))
+    share = min(1.0, max(0.0, share))
+    if one[1] < 0.08:
+        hue = two[0]
+    elif two[1] < 0.08:
+        hue = one[0]
+    else:
+        turn = (two[0] - one[0] + 0.5) % 1.0 - 0.5
+        hue = (one[0] + turn * share) % 1.0
+    mixed = colorsys.hsv_to_rgb(hue, one[1] + (two[1] - one[1]) * share, one[2] + (two[2] - one[2]) * share)
+    return "#" + "".join(f"{round(c * 255):02x}" for c in mixed)
+
+
+VOICE = "#f472b6"  # the vocal layer's own colour, which the character turns, never replaces
 
 
 def composite(values, confidences):
@@ -230,13 +246,13 @@ class CharacterResponse:
             breath=gain(base.breath, k * (0.9 * steady * surge + 0.4 * (steady - 0.5))),
             heat=gain(base.heat, 0.5 * k * (force - 0.5)),
             glow=gain(base.glow, k * (0.6 * (dense - 0.5) + 0.8 * force * surge - 0.3 * calm)),
-            plasma=gain(base.plasma, k * (0.8 * (dense - 0.5) + 0.5 * dense * surge - 0.2 * calm)),
-            bloom=gain(base.bloom, k * (0.7 * (bright - 0.5) + 0.6 * bright * surge)),
+            plasma=gain(base.plasma, k * (0.5 * (dense - 0.5) + 0.35 * dense * surge - 0.2 * calm)),
+            bloom=gain(base.bloom, k * (0.5 * (bright - 0.5) + 0.4 * bright * surge)),
             turbulence=min(1.0, k * rough * (0.2 + 0.8 * max(musical, surge))),
             drift=self.drift * min(1.0, strength),
             tone=colour,
             tone_mix=round(min(0.8, 0.5 * k) * MIX_STEPS) / MIX_STEPS,
-            voice=lighter(ramp(min(1.0, tone + 0.12)), 0.35),
+            voice=lighter(blend(VOICE, colour, 0.4), 0.2),
             character=k,
         )
 
@@ -255,8 +271,9 @@ class CharacterResponse:
 # How far each kind of Radiant palette role follows the character's colour direction: the
 # ground hardly, the atmosphere and plasma mostly, the other instruments a little (they keep
 # their identity), the voice entirely (it takes the character's own vocal colour).
-ROLE_SHARE = {"background_base": 0.12, "atmosphere_primary": 0.7, "atmosphere_secondary": 0.6,
-              "guitar": 0.3, "bass": 0.3, "drums": 0.3}  # fmt: skip
+ROLE_SHARE = {"background_base": 0.15, "atmosphere_primary": 1.2, "atmosphere_secondary": 1.0,
+              "guitar": 0.2, "bass": 0.2, "drums": 0.2, "core_center": 0.4, "spectrum_highlights": 0.6,
+              "plasma_primary": 1.5, "plasma_secondary": 1.5, "filament_glow": 1.3}  # fmt: skip
 
 
 def toned_palette(palette, roles, response):
@@ -268,7 +285,7 @@ def toned_palette(palette, roles, response):
     for role in roles:
         colour = palette[role]
         if role == "vocals" and response.voice:
-            found[role] = blend(colour, response.voice, min(1.0, 0.5 + response.tone_mix))
+            found[role] = blend(colour, response.voice, min(1.0, 0.3 + response.tone_mix))
         else:
-            found[role] = blend(colour, response.tone, response.tone_mix * ROLE_SHARE.get(role, 1.0))
+            found[role] = blend(colour, response.tone, min(1.0, response.tone_mix * ROLE_SHARE.get(role, 1.0)))
     return found
