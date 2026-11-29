@@ -686,10 +686,34 @@ with the monitor open or closed; shutdown.
 - **Track changes are not detected.** With system capture, one session can span many tracks:
   the short window follows a new track within seconds, the long one takes a minute or two
   (faster after three seconds of silence). Pressing Stop and Start begins afresh.
-- **Not yet run on real playback.** The tests and the benchmark use generated audio; nobody has
-  watched the monitor against music they know. Not run on Windows.
+- **Real playback so far:** one hands-on test by the owner (below), on CachyOS only. The tests and
+  the benchmark use generated audio. Not run on Windows.
 - If messages were ever dropped (the counter shows it), the live profile would rest on fewer
   frames than an offline analysis of the same session.
+
+### First hands-on test (2026-11-28, real hardware)
+
+The owner ran GMV from this branch on CachyOS with **System audio (PipeWire)** and the monitor
+open, for about 23 minutes of real playback in a music player (session recorded by the
+application as usual: 70,301 frames, no dropped audio blocks, one capture gap about 13 minutes
+in, which the engine reported as a new segment and the monitor followed by starting afresh;
+analysis pass p95 2.6 ms in the analysis process). Three tracks the owner knows well, all
+heavy, modern productions: a metalcore track with a breakdown, an electronic and metalcore
+crossover with a prominent female vocal and passages where the instruments stop, and a
+progressive metalcore track with a calm opening. The owner's observations:
+
+- **Force** fell during the breakdown and rose again when it ended ("very accurate").
+- **Brightness** stayed fairly steady while the vocal was audible, which matched what was heard.
+- **Roughness** matched throughout.
+- **Density** fell when the instruments paused and left the vocal alone.
+- In the calm opening, every value rose gradually, as expected.
+- No major inaccuracy found so far.
+
+Not covered yet: the pause test, the dropped-messages counter, the Long window comparison of two
+contrasting tracks, comments on pace, regularity and dynamics, and the visualizer's behaviour with
+the monitor open. All three tracks are dense modern productions, so this test does not touch Phase
+A's finding about two such tracks measuring alike as whole recordings; it shows the Short window
+following changes inside tracks as heard.
 
 ### Testing it by ear
 
