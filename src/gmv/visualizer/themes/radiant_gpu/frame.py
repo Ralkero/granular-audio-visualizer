@@ -114,7 +114,10 @@ def values(lay, view, palette, response, *, size, area=None, spectrum=None, glow
         "u_size": (float(width), float(height)),
         "u_centre": (float(lay.cx), float(lay.cy)),
         "u_reach": float(reach),
-        "u_time": float((view.now or 0.0) % WRAP_S),
+        # Audio time, run on by the character's drift (pace): ambient motion only reads this.
+        "u_time": float(((view.now or 0.0) + response.drift) % WRAP_S),
+        "u_turbulence": number(response.turbulence),
+        "u_character": number(response.character, 0.0, 2.0),
         "u_seed": SEED,
         "u_zone": lay.zone / reach,
         "u_frame": lay.frame / reach,

@@ -13,7 +13,13 @@ must stay within 0..1), and every renderer clips what it draws to its own region
 response can push a shape out of its ring or a level past full.
 
 Timing is not part of a response on purpose: how fast things swing, how long an impact
-lasts and when it starts stay with the audio clock.
+lasts and when it starts stay with the audio clock. The one exception is ``drift``, which
+the character response integrates over audio time itself, so that ambient motion can run
+faster for fast music without any jump; events keep their own times.
+
+The character of the music reaches every renderer through the same object:
+``visualizer.character.CharacterResponse.respond`` returns a response with these gains
+scaled and the last six fields set.
 """
 
 from dataclasses import dataclass
@@ -36,6 +42,14 @@ class Response:
     # Effects drawn by the graphics card (Radiant)
     plasma: float = 1.0  # density and light of the plasma, the energy rings and the filaments
     bloom: float = 1.0  # how far bright things light their surroundings
+    # The character of the music (``visualizer.character``); at these defaults nothing of it
+    # is drawn. Only ``CharacterResponse.respond`` sets them.
+    turbulence: float = 0.0  # 0..1: how far shapes are distorted (rough, noisy sound)
+    drift: float = 0.0  # extra seconds the ambient motion has run (pace); added to audio time
+    tone: str | None = None  # the character's colour direction, ``#rrggbb``
+    tone_mix: float = 0.0  # 0..1: how far colours are taken towards ``tone``
+    voice: str | None = None  # the colour of the vocal layer
+    character: float = 0.0  # 0..2: how strongly the character is applied at all
 
     def lifted(self, values):
         """Bar heights (an array or a number in 0..1) through the spectrum curve."""

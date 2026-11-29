@@ -29,13 +29,27 @@ uniform float u_wave[48];      // envelope of the last seconds, newest first
 
 // The response: how strongly things are drawn (never what happened).
 uniform float u_plasma, u_motion, u_impact, u_shine;
+// The character of the music: how far everything is distorted (rough, noisy sound), 0..1.
+// At 0 the picture is exactly the undistorted one.
+uniform float u_turbulence;
 
 const float TAU = 6.28318530718;
 const float PI = 3.14159265359;
 
+float vnoise(vec3 x);
+
 vec2 position() {
     vec2 pixel = vec2(v_uv.x, 1.0 - v_uv.y) * u_size;
-    return (pixel - u_centre) / u_reach;
+    vec2 p = (pixel - u_centre) / u_reach;
+    if (u_turbulence > 0.001) {
+        // Rough sound buckles the whole picture: a broad slow warp and a fine fast tremor,
+        // stronger away from the centre and with the level. Audio time is the only clock.
+        float far = smoothstep(0.05, 0.9, length(p));
+        vec2 broad = vec2(vnoise(vec3(p * 3.1, u_time * 0.9)), vnoise(vec3(p * 3.1 + 7.3, u_time * 0.9 + 4.0))) - 0.5;
+        vec2 fine = vec2(vnoise(vec3(p * 17.0, u_time * 6.0)), vnoise(vec3(p * 17.0 + 3.1, u_time * 6.0 + 9.0))) - 0.5;
+        p += u_turbulence * far * (0.085 * broad + 0.022 * (0.4 + u_level) * fine);
+    }
+    return p;
 }
 
 float angle_of(vec2 p) {  // clockwise from the top, 0..TAU

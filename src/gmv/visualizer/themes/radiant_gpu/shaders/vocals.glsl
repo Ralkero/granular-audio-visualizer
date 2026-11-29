@@ -7,6 +7,7 @@
 // readable pitch, or while the presence model is unsure, they are paler.
 uniform vec4 u_vocals;       // weight, level, place of the pitch 0..1, bloom of a phrase start
 uniform vec4 u_vocals_more;  // the voice's own time (s), pitched, tentative, age of the newest phrase start
+uniform float u_character;   // how strongly the music's character is applied, 0..2 (0: not at all)
 
 vec3 vocals(float r, float a, vec2 dir) {
     float weight = u_vocals.x;
@@ -24,7 +25,11 @@ vec3 vocals(float r, float a, vec2 dir) {
         float width = half_zone * (0.05 + 0.10 * open);
         float across = (r - centre) / width;
         float current = 0.5 + 0.7 * fbm(vec3(dir * 6.0 + n, t * 0.5 - n * 3.0));  // light running along it
-        light += exp(-across * across) * current * (0.2 + 1.2 * open);
+        // The character's texture: rough sound frays the ribbons into grain, and a soft body
+        // of light fills in between them as the response grows.
+        float grain = 1.0 + u_turbulence * 1.6 * (vnoise(vec3(dir * 42.0 + n * 3.0, r * 60.0 - t * 4.0)) - 0.5);
+        light += exp(-across * across) * current * (0.2 + 1.2 * open) * grain;
+        light += u_character * 0.10 * open * exp(-across * across * 0.08);
     }
     // A phrase begins: a pulse leaves the top and runs down both sides.
     float age = u_vocals_more.w;

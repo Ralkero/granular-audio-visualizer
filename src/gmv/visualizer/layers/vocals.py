@@ -10,6 +10,14 @@
 
 While the activity model says vocals are absent nothing is drawn; without a judgement the
 strands are pale.
+
+This layer is the one vocal visualization of every renderer. Whether and how strongly it
+shows is the vocal activity alone (the level and the presence weight above). The character of
+the music (``stage.response``, from ``visualizer.character``) only changes how it looks: its
+colour (``response.voice``, handed in as the stage's colour), a soft body of light behind the
+strands that grows with the response, a ragged tremor of the strands for rough sound
+(``turbulence``) and how fast the weave drifts (``drift``). With no character response every
+one of those is zero and the layer is drawn exactly as before.
 """
 
 import numpy as np
@@ -54,14 +62,28 @@ class VocalsLayer(Layer):
         reach = height * 0.42 * opened * strength
         curl = height * 0.09 * opened * strength
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        t = live.t + respond.drift  # the weave runs on with the music's pace
+        rough = respond.turbulence * curl
         lines = []
         for place, waves, speed, phase in LIVE_STRANDS:
-            lines.append(
+            line = (
                 middle
                 + place * reach
-                + curl * np.sin(waves * angles + speed * live.t + phase)
-                + 0.5 * curl * np.sin(2 * angles - 0.4 * live.t + phase)
+                + curl * np.sin(waves * angles + speed * t + phase)
+                + 0.5 * curl * np.sin(2 * angles - 0.4 * t + phase)
             )
+            if rough > 0.0:  # rough sound: a fast, uneven tremor along each strand
+                line = line + rough * np.sin(23 * angles + 7.3 * t + phase) * np.sin(11 * angles - 4.1 * t)
+            lines.append(line)
+        if respond.character > 0.0 and opened > 0.03 and not live.tentative:
+            # The body of the voice: a soft band of its colour behind the strands.
+            body = QPen(
+                tint(colour, "#ffffff", 0.05, min(0.3, 0.09 * respond.character * (0.4 + opened))),
+                max(1.0, height * 0.22 * min(1.3, opened) * (1.0 + 0.4 * respond.character)),
+            )
+            painter.setPen(body)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPolyline(circle(stage, np.full(len(angles), middle), sines, cosines))
         opacity = min(1.0, 0.2 + live.weight) * respond.shine
         if opened > 0.03 and not live.tentative:
             outer = np.clip(lines[-1], stage.inner, stage.outer)
@@ -134,6 +156,11 @@ class VocalsLayer(Layer):
         xs = np.asarray(to_x(rows[:, 0]), dtype=float)
         middle = height * (0.84 - 0.68 * place)
         opening = height * 0.3 * rows[:, C["level"]] * weights * min(1.5, self.drawn)
+        respond = stage.response
+        if respond.turbulence > 0.0:  # rough sound: the ribbon's edge trembles, by audio time
+            times = rows[:, 0]
+            opening = opening * (1.0 + 0.5 * respond.turbulence * np.sin(times * 41.0) * np.sin(times * 17.3))
+        opening = opening * (1.0 + 0.25 * min(2.0, respond.character))
         unread = ~np.isfinite(rows[:, C["pitch"]])
         artist.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if self.style != "strands":

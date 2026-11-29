@@ -817,6 +817,21 @@ def test_the_music_changes_the_picture_the_way_it_should(gpu):
     assert gpu["scene light expressive"] > 1.1 * gpu["scene light baseline"]
 
 
+def test_the_character_distorts_tints_and_shapes_the_voice_and_at_rest_changes_nothing(gpu):
+    """Sonic Character, Phase C, on the graphics card."""
+    assert gpu["character at rest difference"] == 0.0  # no character: the picture as it was
+    assert gpu["turbulence picture change"] > 2.0  # rough sound visibly buckles the picture
+    assert 0.7 < gpu["turbulence light ratio"] < 1.4  # distorted, not simply brighter or darker
+    assert gpu["turbulence repeat difference"] == 0.0  # audio time is its only clock
+    assert gpu["drift equals later audio time"] == 0.0  # pace only runs the ambient clock on
+    assert gpu["vocals light with character"] > 1.05 * gpu["vocals light"]
+    assert gpu["vocals change with turbulence"] > 1.0
+    # the character never makes a voice: with nobody singing the vocal zone stays dark
+    assert gpu["vocal zone light without a voice, character high"] < 1.0
+    plain, toned = gpu["field tint plain"], gpu["field tint toned"]
+    assert toned[0] > plain[0] + 0.05  # the plasma took the hot colour direction: more red
+
+
 def test_the_cost_and_memory_are_measured_and_bounded(gpu):
     assert 0 < gpu["ms per frame with read-back 1920x1080"] < 100
     assert 0 < gpu["buffers MiB 1920x1080"] < 64 and gpu["buffers MiB 2560x1440"] < 96

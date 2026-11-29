@@ -212,8 +212,13 @@ class Canvas(canvas_base()):
         # The radial background glow takes the colour of the most prominent instrument
         # (``state.dominance``); off, it keeps the spectrum's neutral colour.
         self.reactive_background = True
-        # How strongly everything is drawn: the baseline, or Expressive Mode.
-        self.response = BASELINE
+        # How strongly everything is drawn: the baseline, or Expressive Mode (the base), with
+        # the character of the music applied to it while that is switched on (``response``).
+        self.base_response = self._drawn_response = BASELINE
+        # Off for a bare view; the application switches it on (its setting's default).
+        self.character_enabled = False
+        self.character_strength = 1.0
+        self._toned_palette = None
         # The radial theme: "classic" is drawn here, as ever; "radiant" by ``self.radiant``,
         # which also holds its palette. The choice stays while Spectrum Bars is shown.
         self.theme = themes.DEFAULT
@@ -238,10 +243,71 @@ class Canvas(canvas_base()):
 
     # -- animation -------------------------------------------------------------------------
 
+    @property
+    def response(self):
+        """The response everything is drawn with now: the base one, or that with the music's
+        character applied (``character.CharacterResponse.respond``)."""
+        return self._drawn_response
+
+    @response.setter
+    def response(self, value):
+        self.base_response = self._drawn_response = value
+
+    @property
+    def tone_key(self):
+        """What the character does to colours now, in steps; None when it does nothing."""
+        response = self._drawn_response
+        return (response.tone, response.tone_mix) if response.tone_mix > 0 and response.tone else None
+
+    def toned(self, colour, share=1.0):
+        """``colour`` taken towards the character's colour direction, if there is one."""
+        key = self.tone_key
+        return colour if key is None else mix(colour, key[0], key[1] * share)
+
+    def radiant_colours(self):
+        """Radiant's palette as it is drawn now: its own colours, or those taken towards the
+        character's colour direction. Worked out once per colour step."""
+        palette_ = self.radiant.palette
+        key = self.tone_key
+        if key is None:
+            return palette_
+        held = self._toned_palette
+        if held is None or held[0] != (palette_.version, key, self.response.voice):
+            from .character import toned_palette
+            from .themes.radiant_palette import KEYS
+
+            held = self._toned_palette = (
+                (palette_.version, key, self.response.voice),
+                toned_palette(palette_, KEYS, self.response),
+            )
+        return held[1]
+
+    def shaped(self, values):
+        """Bar heights through the response: lifted by its curve and, for rough sound, made
+        ragged by a ripple that is a function of audio time alone. Never past full."""
+        response = self._drawn_response
+        values = response.lifted(values)
+        if response.turbulence <= 0.0 or self.now is None:
+            return values
+        index = np.arange(len(values))
+        t = self.now + response.drift
+        ripple = np.sin(index * 2.399 + t * 9.1) * np.sin(index * 0.713 - t * 5.3)
+        return np.clip(values * (1.0 + 0.45 * response.turbulence * ripple), 0.0, 1.0)
+
     def advance(self, dt, clock):
         state = self.state
         self.condition = state.condition(clock)
         running = self.condition in ("live", "replay")
+        if self.character_enabled:
+            state.character.catch_up()  # a bounded share of the tracker's work, per frame
+            self._drawn_response = (
+                state.character.respond(self.base_response, self.character_strength, state.musical.value)
+                if running
+                else self.base_response
+            )
+        else:
+            state.character.catch_up(0.0005)  # kept current, cheaply, for when it is switched on
+            self._drawn_response = self.base_response
         self.now = state.now(clock) if state.latest is not None else None
         if running and state.spectrum is not None:
             self.display.step(state.spectrum, dt, state.spectrum_range)
@@ -531,7 +597,7 @@ class Canvas(canvas_base()):
         # The glow's strength from the scene (audio time), not from the per-paint easing.
         strength = (0.05 + 0.20 * view.intensity + 0.16 * view.flash) * self.response.glow
         return frame.values(
-            lay, view, radiant.palette, self.response, size=(self.width(), self.height()),
+            lay, view, self.radiant_colours(), self.response, size=(self.width(), self.height()),
             area=(rect.top(), rect.bottom()), spectrum=spectrum, state=self.state, keys=keys,
             glow=(self.glow_colour(), min(1.0, strength)), instrument=radiant.instrument,
         )  # fmt: skip
@@ -557,6 +623,7 @@ class Canvas(canvas_base()):
                     self.now, RING_SECONDS, self.scale, state.generation, self.font,
                     ring=(cx, cy, low, high), live=self.radial_live,
                     gain=0.55 + 0.45 * state.musical.value, response=self.response,
+                    colour=self.response.voice if layer.key == "vocals" else None,
                 )  # fmt: skip
                 with self.perf.measure("layer " + layer.key):
                     layer.paint_stage(painter, stage, state)
@@ -580,6 +647,7 @@ class Canvas(canvas_base()):
             stage = layer_registry.Stage(
                 self.now, self.stage_seconds, self.scale, state.generation, self.font, rect=slot,
                 response=self.response,
+                colour=self.response.voice if layer.key == "vocals" else None,
             )
             if self.static:
                 layer.paint_static(painter, slot, stage, state)
@@ -710,12 +778,15 @@ class Canvas(canvas_base()):
 
     def colors(self, count):
         """The bars' colours for the music's present intensity."""
-        key = (count, self.heat_step)
+        key = (count, self.heat_step, self.tone_key)
         colours = self._colors.get(key)
         if colours is None:
             if len(self._colors) > 2 * HEAT_STEPS + 2:
                 self._colors.clear()
-            colours = self._colors[key] = spectrum_colors(count, key[1] / HEAT_STEPS)
+            colours = spectrum_colors(count, key[1] / HEAT_STEPS)
+            if key[2] is not None:  # the character's colour direction, over the whole spectrum
+                colours = [self.toned(colour, 0.9) for colour in colours]
+            self._colors[key] = colours
         return colours
 
     def cached(self, name, key, build):
@@ -740,6 +811,20 @@ class Canvas(canvas_base()):
         return picture
 
     def glow_colour(self):
+        """The background glow's colour, taken towards the character's colour direction."""
+        colour = self.glow_base()
+        key = self.tone_key
+        if key is None or self.condition not in ("live", "replay"):
+            return colour
+        name = colour if isinstance(colour, str) else QColor(colour).name()
+        held = self._glow_colours.get((name, key))
+        if held is None:
+            if len(self._glow_colours) > 512:
+                self._glow_colours.clear()
+            held = self._glow_colours[(name, key)] = mix(name, key[0], key[1]).name()
+        return held
+
+    def glow_base(self):
         """The colour of the background glow now: the neutral one, or, in the radial view
         with a stream running, the neutral and the instruments' colours mixed in the shares
         ``state.dominance.mix`` gives. The shares are taken in ``GLOW_STEPS`` steps, so only
@@ -839,7 +924,7 @@ class Canvas(canvas_base()):
     def draw_bars(self, painter, rect):
         values, peaks = self.display.values, self.display.peaks
         if values is not None:  # the response may lift the bars; never past full
-            values, peaks = self.response.lifted(values), self.response.lifted(peaks)
+            values, peaks = self.shaped(values), self.shaped(peaks)
         count = len(values) if values is not None else 48
         ratio = self.devicePixelRatioF()
         mirror = rect.height() * 0.14
@@ -857,12 +942,12 @@ class Canvas(canvas_base()):
             return
         plain, bright = self.cached(
             f"bars {self.heat_step}",  # each colour step keeps its pair: drawn once
-            (count, round(reach), ratio),
+            (count, round(reach), ratio, self.tone_key),
             lambda: self.bar_pictures(count, reach),
         )
         caps, mirrors = self.cached(
             "bar colours",
-            (count, self.heat_step),
+            (count, self.heat_step, self.tone_key),
             lambda: (
                 [alpha(c, 0.85) for c in self.colors(count)],
                 [alpha(c, 0.09) for c in self.colors(count)],
@@ -983,7 +1068,7 @@ class Canvas(canvas_base()):
                 painter.drawEllipse(centre, ring, ring)
         # Bars: lows at the top, highs at the bottom, mirrored left and right.
         cos, sin = self.cached("spokes", count, lambda: self.spokes(count))
-        lengths = self.response.lifted(values) * reach if values is not None else np.zeros(count)
+        lengths = self.shaped(values) * reach if values is not None else np.zeros(count)
         far = inner + np.maximum(2.0, np.concatenate((lengths, lengths[::-1])))
         half = bar / 2
         xs = np.empty((2 * count, 4))
@@ -994,7 +1079,7 @@ class Canvas(canvas_base()):
         ys[:, 1], ys[:, 2] = far * sin - half * cos, far * sin + half * cos
         plain, bright = self.cached(
             "spoke colours",
-            (count, self.heat_step),
+            (count, self.heat_step, self.tone_key),
             lambda: tuple(
                 [mix(c, "#ffffff", whiten) for c in self.colors(count) + self.colors(count)[::-1]]
                 for whiten in (0.0, 0.45)
@@ -1570,6 +1655,17 @@ class VisualizerWindow(QWidget):
         """Expressive Mode: the same music, events and timing, drawn larger and brighter
         (``response.EXPRESSIVE``). Nothing about the analysis changes."""
         self.canvas.response = EXPRESSIVE if enabled else BASELINE
+        self.canvas.update()
+
+    def set_character(self, enabled):
+        """Character-responsive visuals: the music's Sonic Character scales the response and
+        gives the picture its colour direction. Off, everything is drawn as before."""
+        self.canvas.character_enabled = bool(enabled)
+        self.canvas.update()
+
+    def set_character_strength(self, strength):
+        """How strongly the character is applied, 0 (not at all) to 2."""
+        self.canvas.character_strength = min(2.0, max(0.0, float(strength)))
         self.canvas.update()
 
     def set_radial_theme(self, name):

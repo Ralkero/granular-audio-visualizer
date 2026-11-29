@@ -351,8 +351,11 @@ def test_the_beat_glow_keeps_its_own_colour_and_hiding_a_layer_stops_nothing(win
 
 
 def test_the_baseline_is_all_ones_and_expressive_is_bounded():
+    character = {"turbulence": 0.0, "drift": 0.0, "tone": None, "tone_mix": 0.0, "voice": None, "character": 0.0}
     for field in fields(Response):
-        if field.name != "name":
+        if field.name in character:  # the character's fields: at rest in both (Phase C)
+            assert getattr(BASELINE, field.name) == getattr(EXPRESSIVE, field.name) == character[field.name]
+        elif field.name != "name":
             assert getattr(BASELINE, field.name) == 1.0
             value = getattr(EXPRESSIVE, field.name)
             assert math.isfinite(value) and 0.5 <= value <= 2.0
