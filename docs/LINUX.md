@@ -36,6 +36,7 @@ stand-in sound server), and run on one CachyOS desktop on 2026-11-23, or for the
 | Capture what the system plays on its default output (System audio) | Yes, from the default output's monitor through PipeWire's PulseAudio service; following a change of default output tested against a stand-in only |
 | Capture one output device, one application, or a microphone | **No.** Not offered; see below |
 | Native Arch package (Pacman), with menu entry and icon | Yes, built with `makepkg` from `packaging/arch/` (phase 1c); see [The Arch package](#the-arch-package-cachyos-arch-linux) |
+| Read what media players say they play (MPRIS media sessions, a diagnostic window) | Yes, read only; tested against stand-in players on a private D-Bus bus and read from the real Spotify desktop app and a browser on CachyOS; the owner's 15-step hands-on test with Spotify worked (2026-11-29). See [MEDIA_SESSIONS.md](MEDIA_SESSIONS.md) |
 | Flatpak, AUR, other distributions' packages | No |
 
 ## The Arch package (CachyOS, Arch Linux)
@@ -167,6 +168,7 @@ absolute path is ignored, as the specification says.
 | Settings and Radiant palettes | `$XDG_CONFIG_HOME/GranularMusicVisualizer/` | `~/.config/GranularMusicVisualizer/Granular Music Visualizer.conf` |
 | Sessions (analysis logs; never audio unless debug recording is switched on) | `$XDG_DATA_HOME/GranularMusicVisualizer/sessions/` | `~/.local/share/GranularMusicVisualizer/sessions/` |
 | Your own model files | `$XDG_DATA_HOME/GranularMusicVisualizer/models/` | `~/.local/share/GranularMusicVisualizer/models/` |
+| Media-session reports (they name what was playing; never committed or uploaded) | `$XDG_DATA_HOME/GranularMusicVisualizer/media-session-reports/` | `~/.local/share/GranularMusicVisualizer/media-session-reports/` |
 | Cache | `$XDG_CACHE_HOME/GranularMusicVisualizer/` | `~/.cache/GranularMusicVisualizer/` (nothing is kept there yet) |
 
 - The settings file is written by Qt (`QSettings`), which follows `XDG_CONFIG_HOME` itself.
@@ -322,6 +324,7 @@ exits with status 1.
 uv run pytest -q                                              # everything
 uv run pytest -q tests/test_host.py tests/test_platform_app.py   # the platform boundary
 uv run pytest -q tests/test_system_pulse.py                   # Linux system audio
+uv run pytest -q tests/test_media_model.py tests/test_media_mpris.py   # media sessions (MPRIS)
 uv run ruff check .
 ```
 
@@ -338,6 +341,10 @@ uv run ruff check .
   reader; the clock's resyncs; and a captured session analysed, logged without audio and
   replayed.
 
+- **No test reads the machine's media players.** `tests/conftest.py` sets
+  `GMV_MEDIA_BUS=off`. The media-session tests start a `dbus-daemon` of their own and run
+  stand-in players on it, each a program of its own (`tests/fake_mpris.py`,
+  `tests/fake_mpris_player.py`); without `dbus-daemon` they are skipped.
 - The tests draw on Qt's `offscreen` platform and need no display.
 - The platform tests run the same on every system: they tell `gmv.host` which system it is.
   Three are for a real Linux only (POSIX permissions, Qt's settings file, loading Qt's

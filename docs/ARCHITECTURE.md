@@ -98,6 +98,22 @@ A second optional worker beside Tier B. `gmv.recognition.RecognitionWorker` rece
 
 **Level before the model.** Captured audio follows the player's volume. In the first packaged session it arrived about 30 dB below ordinary music level, and `guitar_mn10_v1` loses guitar there: on the 223 reviewed excerpts, played 40 dB down, "detected or candidate" fell from 70% to 48% of guitar excerpts. `Recognizer` therefore raises a quiet 10 s context to -20 dBFS RMS (at most +45 dB; near-silence and audio already at that level are untouched) before inference. With it the same excerpts score the same at 0, -30 and -40 dB (70%; guitar-free excerpts 12.5% in every case).
 
+## Media sessions (diagnostic)
+
+`gmv.media` reads what media players say they are playing, beside capture and analysis and
+independent of both: it never controls a player, records audio or identifies music from its
+sound. `gmv.media.model` (track values, the position clock, the track-change evidence rules)
+and `gmv.media.monitor` (`MediaMonitor`: every player, the event log, statistics and the source
+a person selected; it never selects one by itself) are platform-neutral. A backend turns a
+system's reports into calls on the monitor: on Linux `gmv.media.mpris`, MPRIS over the D-Bus
+session bus with Qt's own D-Bus module (asynchronous calls on the window's thread; no Python
+ever runs on Qt's D-Bus thread). `gmv.host.media_sessions()` says which backend a system has;
+a Windows one (GSMTC) would implement the same few methods. `gmv.app.media_window` shows it
+(Settings → Diagnostics → Media sessions…) with what GMV captures, read through
+`SessionController.capture_summary()`, kept visibly apart. Reports go to
+`gmv.paths.media_reports_folder()`, outside any repository on Linux. See
+[MEDIA_SESSIONS.md](MEDIA_SESSIONS.md).
+
 ## Evidence enrichment
 
 `gmv.evidence` is offline tooling beside the application, like `gmv.review`: it never runs during capture or drawing and the application does not import it. `musicbrainz` and `enrich` identify recordings and collect credits with their scope; `fingerprint` computes Chromaprint locally and holds the AcoustID lookup behind an explicit approval flag; `leakage` builds split groups; `openmic` and `datasets` describe external references; `scan` runs the application's own `Recognizer` over a collection; `fusion` turns model timelines, credits, separation levels and human labels into candidates by evidence class; `queue` chooses what a person should hear; `outputs` writes the tables. The second audio model and separation need torch and live in `experiments/evidence`, in the experiments environment. Method and results: [evidence/EVIDENCE_ENRICHMENT.md](evidence/EVIDENCE_ENRICHMENT.md).
