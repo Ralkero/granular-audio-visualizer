@@ -78,7 +78,7 @@ class VocalsLayer(Layer):
         if respond.character > 0.0 and opened > 0.03 and not live.tentative:
             # The body of the voice: a soft band of its colour behind the strands.
             body = QPen(
-                tint(colour, "#ffffff", 0.05, min(0.3, 0.09 * respond.character * (0.4 + opened))),
+                tint(stage.glow or colour, "#ffffff", 0.05, min(0.3, 0.09 * respond.character * (0.4 + opened))),
                 max(1.0, height * 0.22 * min(1.3, opened) * (1.0 + 0.4 * respond.character)),
             )
             painter.setPen(body)

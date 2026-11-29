@@ -106,6 +106,69 @@ def blend(a, b, share):
     return "#" + "".join(f"{round(c * 255):02x}" for c in mixed)
 
 
+# What each energy state does to the picture, Calm .. Explosive. The first group are gains on
+# what is already drawn (1 leaves it as it is); the second are amounts 0..1 of what the whole
+# picture does. The picture is at a state's values when the blend has arrived there; the
+# character then bends them (force the impacts, roughness the colour separation, and so on).
+PROFILES = {
+    "motion": (0.85, 1.0, 1.2, 1.45, 1.75),
+    "impact": (0.8, 1.0, 1.25, 1.6, 2.0),
+    "shine": (0.85, 1.0, 1.08, 1.16, 1.25),
+    "flash": (0.7, 0.9, 1.1, 1.3, 1.45),
+    "breath": (0.85, 1.0, 1.2, 1.4, 1.6),
+    "glow": (0.8, 1.0, 1.2, 1.35, 1.5),
+    "plasma": (0.85, 1.0, 1.08, 1.14, 1.2),
+    "bloom": (0.9, 1.0, 1.1, 1.25, 1.4),
+    "warp": (0.04, 0.16, 0.34, 0.62, 1.0),
+    "shock": (0.08, 0.28, 0.55, 0.8, 1.0),
+    "chroma": (0.0, 0.05, 0.2, 0.5, 0.85),
+    "atmosphere": (0.4, 0.5, 0.6, 0.72, 0.85),
+    "contrast": (0.0, 0.15, 0.35, 0.6, 0.85),
+}
+
+# Which colour of the energy state each Radiant palette role takes, and how far. The ground,
+# the smoke's shadow and the instruments other than the voice keep their own colours.
+STATE_ROLES = {
+    "atmosphere_primary": ("lighting", "secondary", 1.0),
+    "atmosphere_secondary": ("lighting", "primary", 1.0),
+    "core_center": ("core", "glow", 0.85),
+    "core_halo": ("core", "primary", 1.0),
+    "core_rays": ("core", "glow", 0.8),
+    "spectrum_body": ("spectrum", "primary", 1.0),
+    "spectrum_highlights": ("spectrum", "highlight", 1.0),
+    "primary_ring": ("spectrum", "secondary", 0.85),
+    "secondary_ring": ("core", "primary", 0.8),
+    "segmented_ring": ("spectrum", "secondary", 0.8),
+    "energy_accents": ("particles", "highlight", 1.0),
+    "particle_accents": ("particles", "primary", 1.0),
+    "plasma_primary": ("core", "primary", 1.0),
+    "plasma_secondary": ("core", "secondary", 1.0),
+    "plasma_highlights": ("core", "glow", 1.0),
+    "filament_core": ("particles", "primary", 0.8),
+    "filament_glow": ("particles", "highlight", 0.9),
+    "smoke_primary": ("lighting", "primary", 0.7),
+    "smoke_highlight": ("lighting", "secondary", 0.7),
+    "vocals": ("vocals", "primary", 1.0),
+}
+
+
+def straight(a, b, share):
+    """``a`` mixed straight towards ``b``."""
+    one = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
+    two = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * share):02x}" for x, y in zip(one, two, strict=True))
+
+
+def state_palette(palette, roles, colours):
+    """A theme palette's colours (role -> ``#rrggbb``) with the energy state's colours
+    (``colours.Resolved``) in the roles that take them."""
+    found = {}
+    for role in roles:
+        colour, take = palette[role], STATE_ROLES.get(role)
+        found[role] = colour if take is None else straight(colour, colours.rgb(take[0], take[1]), take[2])
+    return found
+
+
 VOICE = "#f472b6"  # the vocal layer's own colour, which the character turns, never replaces
 
 
@@ -216,10 +279,72 @@ class CharacterResponse:
 
     # -- what renderers get ---------------------------------------------------------------------
 
-    def respond(self, base, strength=1.0, musical=0.0):
+    def respond(self, base, strength=1.0, musical=0.0, energy=None, colours=None):
         """``base`` with the character applied: the same ``Response`` type every renderer
         already reads. ``strength`` 0..2 is the user's setting; ``musical`` is the moment's
-        ``MusicalIntensity`` value."""
+        ``MusicalIntensity`` value.
+
+        ``energy`` (``energy.EnergyStates``) and ``colours`` (``colours.ColourConfig``) add the
+        energy states: how intense the picture is comes from the energy, at once and without
+        waiting for the character; how that intensity is expressed comes from the character,
+        as far as it is known (``presence``), and is neutral until then."""
+        found = self._character(base, strength, musical)
+        if energy is None:
+            return found
+        s = min(2.0, max(0.0, strength)) * energy.presence
+        if s < 1e-3:
+            return found
+        known = self.presence
+        force, bright, steady, rough, dense, lively = (
+            0.5 + known * (self.values[name] - 0.5)
+            for name in ("force", "brightness", "regularity", "roughness", "density", "dynamics")
+        )
+        weights = energy.weights
+        spread = 0.8 + 0.4 * lively  # dynamic music: the states further apart
+
+        def level(name):
+            return sum(w * v for w, v in zip(weights, PROFILES[name], strict=True))
+
+        def gain(value, name, character=1.0, most=3.0):
+            change = (level(name) - 1.0) * spread
+            return min(most, value * max(0.4, 1.0 + s * change) * (1.0 + min(1.0, s) * (character - 1.0)))
+
+        def amount(name, character=1.0):
+            return min(1.0, min(1.5, s) * level(name) * character)
+
+        e = energy.energy
+        resolved = voice = None
+        if colours is not None:
+            resolved = colours.resolve(energy.steps, max(-2, min(2, round(4.0 * known * (bright - 0.5)))))
+            voice = resolved.rgb("vocals", "primary")
+        return replace(
+            found,
+            motion=gain(found.motion, "motion", 0.85 + 0.3 * force, 2.0),
+            impact=gain(found.impact, "impact", 0.8 + 0.4 * force),
+            shine=gain(found.shine, "shine", 0.9 + 0.2 * bright, 2.0),
+            spectrum_curve=found.spectrum_curve * max(0.7, 1.0 - 0.16 * min(1.0, s) * e),
+            flash=gain(found.flash, "flash", 0.85 + 0.3 * bright, 2.0),
+            breath=gain(found.breath, "breath", 0.8 + 0.4 * steady),
+            glow=gain(found.glow, "glow", 0.9 + 0.2 * dense),
+            plasma=gain(found.plasma, "plasma", 0.85 + 0.3 * dense),
+            bloom=gain(found.bloom, "bloom", 0.9 + 0.2 * bright),
+            drift=found.drift + min(1.0, s) * energy.drift,
+            tone=found.tone if resolved is None else None,
+            tone_mix=found.tone_mix if resolved is None else 0.0,
+            voice=found.voice if voice is None else voice,
+            energy=e * energy.presence,
+            state=energy.state,
+            warp=amount("warp", 0.8 + 0.4 * lively),
+            order=steady,
+            shock=amount("shock", 0.7 + 0.6 * force),
+            chroma=amount("chroma", 0.4 + 1.2 * rough),
+            atmosphere=amount("atmosphere", 0.85 + 0.3 * bright),
+            contrast=amount("contrast", 0.7 + 0.6 * lively),
+            colours=resolved,
+        )
+
+    def _character(self, base, strength, musical):
+        """The character alone (Phase C): ``base`` itself when there is nothing to apply."""
         k = min(2.0, max(0.0, strength)) * self.presence
         if k < 1e-3:
             return base

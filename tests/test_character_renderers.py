@@ -64,7 +64,9 @@ def test_every_renderer_draws_from_the_same_character_response(window, mode, the
     # And that is the response the canvas itself arrives at when switched on, and leaves when off.
     window.set_character(True)
     canvas.advance(0.014, perf_counter())
-    assert canvas.response == window.state.character.respond(BASELINE, 1.0, window.state.musical.value)
+    assert canvas.response == window.state.character.respond(
+        BASELINE, 1.0, window.state.musical.value, window.state.energy, canvas.colour_config
+    )
     window.set_character(False)
     canvas.advance(0.014, perf_counter())
     assert canvas.response is BASELINE and canvas.tone_key is None
@@ -92,10 +94,19 @@ def test_an_intense_passage_is_drawn_stronger_than_a_calm_one(window):
     loud = window.state.character.respond(BASELINE, 1.0, max(musical, 0.9))
     quiet = window.state.character.respond(BASELINE, 1.0, 0.1)
     assert loud.motion > quiet.motion and loud.glow > quiet.glow and loud.turbulence > quiet.turbulence
+    # How intense the picture is comes from the energy state as well (Phase D): the intense
+    # moment is in the top state, the calm one in the lowest.
+    energy = window.state.energy
+
+    def settle(state):
+        energy.state, energy.weights = state, [1.0 if index == state else 0.0 for index in range(5)]
+
     window.state.musical.value = 0.95
+    settle(4)
     canvas.advance(0.014, perf_counter())
     intense = lit(window.grab().toImage())
     window.state.musical.value = 0.1
+    settle(0)
     canvas.advance(0.014, perf_counter())
     calm = lit(window.grab().toImage())
     assert intense > calm

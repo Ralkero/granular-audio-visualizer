@@ -1,4 +1,5 @@
 #version 330
+#include "waves.glsl"
 #include "common.glsl"
 // The core: a source of light with depth, in the colours it is given.
 //

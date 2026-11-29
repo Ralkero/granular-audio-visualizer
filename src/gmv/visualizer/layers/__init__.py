@@ -83,8 +83,10 @@ class Stage:
 
     def __init__(
         self, now, seconds, scale, generation, font, *, rect=None, ring=None, live=False, gain=1.0,
-        response=BASELINE, colour=None,
+        response=BASELINE, colour=None, glow=None,
     ):  # fmt: skip
+        # ``glow``: the colour of the layer's soft light, where it has one of its own.
+        self.glow = glow
         # ``colour``: the instrument's colour in the theme being drawn; None for its own
         # (``profile.colour``). Only a theme with a palette of its own passes one.
         self.colour = colour

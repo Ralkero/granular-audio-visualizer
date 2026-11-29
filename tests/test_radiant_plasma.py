@@ -832,6 +832,27 @@ def test_the_character_distorts_tints_and_shapes_the_voice_and_at_rest_changes_n
     assert toned[0] > plain[0] + 0.05  # the plasma took the hot colour direction: more red
 
 
+def test_the_energy_states_reach_the_whole_picture_on_the_graphics_card(gpu):
+    assert gpu["state repeat difference"] == 0.0  # the same moment, the same picture
+    # Different in colour, not only in brightness: calm is blue, explosive carries the red.
+    calm, explosive = gpu["state tint calm"], gpu["state tint explosive"]
+    assert calm[2] > calm[0] + 0.1 and explosive[0] > calm[0] + 0.1
+    assert gpu["state picture difference calm driving"] > 4.0
+    assert gpu["state picture difference driving explosive"] > 4.0
+    assert gpu["state light explosive"] > gpu["state light calm"]
+    assert gpu["state dark share explosive"] > 0.15  # dark areas are kept, for definition
+    # Each effect alone changes the picture, without simply making it brighter or darker.
+    assert gpu["warp picture change"] > 3.0 and 0.7 < gpu["warp light ratio"] < 1.4
+    assert gpu["warp fluid against regular"] > 2.0  # regular music moves it differently
+    assert gpu["chroma picture change"] > 0.5 and 0.8 < gpu["chroma light ratio"] < 1.5
+    assert gpu["atmosphere picture change"] > 0.3 and gpu["atmosphere light far out"] > 0.5
+    assert gpu["contrast picture change"] > 0.3
+    # A wave needs an onset; with one it is strongest at its front and reaches the whole field.
+    assert gpu["shock without an onset"] == 0.0
+    assert gpu["shock picture change"] > 0.5
+    assert gpu["shock change at the front"] > 2.0 * max(0.05, gpu["shock change elsewhere"])
+
+
 def test_the_cost_and_memory_are_measured_and_bounded(gpu):
     assert 0 < gpu["ms per frame with read-back 1920x1080"] < 100
     assert 0 < gpu["buffers MiB 1920x1080"] < 64 and gpu["buffers MiB 2560x1440"] < 96

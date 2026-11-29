@@ -1,4 +1,5 @@
 #version 330
+#include "waves.glsl"
 #include "common.glsl"
 // The plasma round the composition: a turbulent corona hugging the outer formation, thin
 // plasma between the formations, the two hazes, the points of light and the
@@ -15,8 +16,6 @@
 uniform vec3 c_plasma_primary, c_plasma_secondary, c_plasma_highlights;
 uniform vec3 c_atmosphere_primary, c_atmosphere_secondary, c_glow, c_particle_accents;
 uniform float u_glow;
-uniform int u_onset_count;
-uniform vec3 u_onsets[8];  // age (s), strength, seed
 
 void main() {
     vec2 p = position();

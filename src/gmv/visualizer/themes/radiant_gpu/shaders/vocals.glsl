@@ -16,7 +16,7 @@ vec3 vocals(float r, float a, vec2 dir) {
     float open = min(1.3, level * (1.0 + 0.6 * bloom * u_impact));
     float half_zone = 0.5 * (u_band_vocals.y - u_band_vocals.x);
     float middle = mix(u_band_vocals.x, u_band_vocals.y, 0.5 + 0.3 * (u_vocals.z - 0.5));
-    float light = 0.0;
+    float light = 0.0, body = 0.0;
     for (int k = 0; k < 4; k++) {
         float n = float(k);
         float weave = sin(a * (3.0 + 2.0 * n) + t * (0.9 + 0.35 * n) + n * 2.1)
@@ -29,7 +29,7 @@ vec3 vocals(float r, float a, vec2 dir) {
         // of light fills in between them as the response grows.
         float grain = 1.0 + u_turbulence * 1.6 * (vnoise(vec3(dir * 42.0 + n * 3.0, r * 60.0 - t * 4.0)) - 0.5);
         light += exp(-across * across) * current * (0.2 + 1.2 * open) * grain;
-        light += u_character * 0.10 * open * exp(-across * across * 0.08);
+        body += u_character * 0.10 * open * exp(-across * across * 0.08);
     }
     // A phrase begins: a pulse leaves the top and runs down both sides.
     float age = u_vocals_more.w;
@@ -39,5 +39,5 @@ vec3 vocals(float r, float a, vec2 dir) {
     float sure = 1.0 - 0.4 * max(1.0 - u_vocals_more.y, u_vocals_more.z);
     float zone = smoothstep(u_band_vocals.x - half_zone, u_band_vocals.x, r)
                * (1.0 - smoothstep(u_band_vocals.y, u_band_vocals.y + half_zone, r));
-    return (c_vocals * (light + pulse * 1.4) + c_plasma_highlights * pulse * 0.5) * zone * sure * weight;
+    return (c_vocals * (light + pulse * 1.4) + mix(c_vocals, c_vocal_glow, u_vocal_glow) * body + c_plasma_highlights * pulse * 0.5) * zone * sure * weight;
 }

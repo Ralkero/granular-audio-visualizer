@@ -95,8 +95,46 @@ def spectrum_bands(spectrum, curve=1.0, count=SPECTRUM):
     return found
 
 
+BLACK = (0.0, 0.0, 0.0)
+
+
+def field(response, view=None, flashing=1.0):
+    """What the energy state does to the whole picture, as uniforms: the displacement, the
+    waves, the colour separation, the colour atmosphere, the contrast, and the colours they
+    are drawn in (each scaled by its own strength). All zero without an energy state, and
+    the picture is then exactly the plain one. ``flashing``: how much of the light a beat
+    throws over the whole picture is allowed, 0..1."""
+    colours = response.colours
+    if colours is None:
+        return {"u_warp": 0.0, "u_order": 0.5, "u_shock": 0.0, "u_chroma": 0.0, "u_atmosphere": 0.0,
+                "u_contrast": 0.0, "u_strobe": 0.0, "c_atmosphere": BLACK, "c_fringe_out": BLACK,
+                "c_fringe_in": BLACK, "c_wave": BLACK, "c_wave_front": BLACK}  # fmt: skip
+
+    def scaled(effect, role):
+        strength = colours.alpha(effect, role)
+        return tuple(c * strength for c in linear(colours.rgb(effect, role)))
+
+    pulse = number(getattr(view, "pulse", 0.0))
+    return {
+        "u_warp": number(response.warp),
+        "u_order": number(response.order),
+        "u_shock": number(response.shock),
+        "u_chroma": number(response.chroma),
+        "u_atmosphere": number(response.atmosphere),
+        "u_contrast": number(response.contrast),
+        # Light over the whole picture comes with the beat only (never with every onset),
+        # and is small: see composite.frag.
+        "u_strobe": pulse * number(response.shock) * number(flashing),
+        "c_atmosphere": scaled("lighting", "primary"),
+        "c_fringe_out": scaled("distortion", "primary"),
+        "c_fringe_in": scaled("distortion", "secondary"),
+        "c_wave": scaled("shockwave", "primary"),
+        "c_wave_front": scaled("shockwave", "highlight"),
+    }
+
+
 def values(lay, view, palette, response, *, size, area=None, spectrum=None, glow=None,
-           instrument=None, state=None, keys=(), show=0):  # fmt: skip
+           instrument=None, state=None, keys=(), show=0, flashing=1.0):  # fmt: skip
     """The uniforms of one frame.
 
     ``lay``: the composition (``scene.layout``). ``view``: the scene from
@@ -153,6 +191,14 @@ def values(lay, view, palette, response, *, size, area=None, spectrum=None, glow
         "u_glow": number(glow[1]) if glow else 0.0,
         "c_glow": linear(glow[0]) if glow else (0.0, 0.0, 0.0),
     }
+    found.update(field(response, view, flashing))
+    scheme = response.colours
+    found["u_vocal_glow"] = 0.0 if scheme is None else 1.0
+    found["c_vocal_glow"] = (
+        BLACK
+        if scheme is None
+        else tuple(c * scheme.alpha("vocals", "glow") for c in linear(scheme.rgb("vocals", "glow")))
+    )
     for role in COLOURS:
         found["c_" + role] = linear(palette[role])
     for key, (inner, outer) in composition.BANDS.items():

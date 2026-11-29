@@ -8,6 +8,7 @@ oldest messages and the display carries on from the newest.
 import math
 import os
 from collections import OrderedDict, deque
+from dataclasses import replace
 from contextlib import contextmanager
 
 import numpy as np
@@ -33,6 +34,8 @@ from PySide6.QtWidgets import (
 from . import layers as layer_registry
 from . import palette
 from . import themes
+from .colours import ColourConfig
+from .energy import BLEND_STEPS
 from .intensity import tint
 from .dominance import DEFAULT_EDGES
 from .perf import Timings
@@ -65,6 +68,7 @@ SECTIONS = ("timeline", "details", "notes")
 DEFAULT_SECTIONS = {"timeline": True, "details": False, "notes": False}
 MIN_MAIN, MIN_SECTION = 260, 56  # smallest useful heights, before scaling
 GLOW_STEPS = 12  # the glow's colour mix is taken in this many steps of each share
+STROBE_APART_S = 0.32  # least audio time between two flashes of the whole picture
 GLOW_KEPT = 4  # mixed-colour glow pictures kept (each is as large as the view)
 RADIAL_SPECTRUM = 0.5  # share of the radius the spectrum keeps when instrument rings are shown
 RING_SECONDS = 6.0  # one turn of the instrument rings
@@ -219,6 +223,13 @@ class Canvas(canvas_base()):
         self.character_enabled = False
         self.character_strength = 1.0
         self._toned_palette = None
+        # The colours of the five energy states (``colours.ColourConfig``): the effects'
+        # colours, the themes. Drawn only while character-responsive visuals are on.
+        self.colour_config = ColourConfig()
+        # Whole-picture light on impacts is kept small and apart in time; this makes it
+        # smaller still and keeps onsets from whitening the bars more than they used to.
+        self.reduce_flashing = False
+        self.strobe, self._strobe_at = 0.0, None
         # The radial theme: "classic" is drawn here, as ever; "radiant" by ``self.radiant``,
         # which also holds its palette. The choice stays while Spectrum Bars is shown.
         self.theme = themes.DEFAULT
@@ -257,6 +268,8 @@ class Canvas(canvas_base()):
     def tone_key(self):
         """What the character does to colours now, in steps; None when it does nothing."""
         response = self._drawn_response
+        if response.colours is not None:  # the colours of the energy state
+            return ("state", response.colours.key)
         return (response.tone, response.tone_mix) if response.tone_mix > 0 and response.tone else None
 
     def toned(self, colour, share=1.0):
@@ -273,12 +286,14 @@ class Canvas(canvas_base()):
             return palette_
         held = self._toned_palette
         if held is None or held[0] != (palette_.version, key, self.response.voice):
-            from .character import toned_palette
+            from .character import state_palette, toned_palette
             from .themes.radiant_palette import KEYS
 
             held = self._toned_palette = (
                 (palette_.version, key, self.response.voice),
-                toned_palette(palette_, KEYS, self.response),
+                toned_palette(palette_, KEYS, self.response)
+                if self.response.colours is None
+                else state_palette(palette_, KEYS, self.response.colours),
             )
         return held[1]
 
@@ -287,6 +302,13 @@ class Canvas(canvas_base()):
         ragged by a ripple that is a function of audio time alone. Never past full."""
         response = self._drawn_response
         values = response.lifted(values)
+        if response.warp > 0.02 and self.now is not None:
+            # The whole field moves: a wave travelling along the bars, wider and faster with
+            # the energy, regular for regular music.
+            place = np.linspace(0.0, 1.0, len(values))
+            t = self.now + response.drift
+            wave = np.sin(place * (5.0 + 6.0 * (1.0 - response.order)) * math.pi - t * 3.2)
+            values = np.clip(values * (1.0 + 0.22 * response.warp * wave), 0.0, 1.0)
         if response.turbulence <= 0.0 or self.now is None:
             return values
         index = np.arange(len(values))
@@ -301,10 +323,17 @@ class Canvas(canvas_base()):
         if self.character_enabled:
             state.character.catch_up()  # a bounded share of the tracker's work, per frame
             self._drawn_response = (
-                state.character.respond(self.base_response, self.character_strength, state.musical.value)
+                state.character.respond(
+                    self.base_response, self.character_strength, state.musical.value,
+                    state.energy, self.colour_config,
+                )
                 if running
                 else self.base_response
             )
+            if self.reduce_flashing and self._drawn_response is not self.base_response:
+                self._drawn_response = replace(
+                    self._drawn_response, flash=min(self._drawn_response.flash, self.base_response.flash)
+                )
         else:
             state.character.catch_up(0.0005)  # kept current, cheaply, for when it is switched on
             self._drawn_response = self.base_response
@@ -320,19 +349,28 @@ class Canvas(canvas_base()):
         self.intensity += (intensity - self.intensity) * (1 - math.exp(-dt / 0.2))
         heat = (
             min(1.0, tint(state.musical.value) * self.response.heat)
-            if running and self.colour_by_intensity
+            if running and self.colour_by_intensity and self.response.colours is None
             else 0.0
         )
         self.heat += (heat - self.heat) * (1 - math.exp(-dt / 0.12))
         self.peak_level = max(self.level, self.peak_level - 0.25 * dt)
         self.flash *= math.exp(-dt / 0.14)
         self.pulse *= math.exp(-dt / 0.22)
+        self.strobe *= math.exp(-dt / 0.12)
         self.rings = [[age + dt, s, p] for age, s, p in self.rings if age + dt < 0.7]
         if self.now is not None:
             for mark in state.due(self.now):
                 if mark.kind == "onset":
                     self.flash = max(self.flash, 0.3 + 0.7 * mark.intensity)
                     self.rings.append([0.0, 0.3 + 0.7 * mark.intensity, False])
+                    # Light over the whole picture: only for a strong hit, and never more
+                    # often than about three times a second (by audio time).
+                    apart = 1.0 if self.reduce_flashing else STROBE_APART_S
+                    if mark.intensity >= 0.5 and (
+                        self._strobe_at is None or not 0.0 <= mark.time - self._strobe_at < apart
+                    ):
+                        self._strobe_at = mark.time
+                        self.strobe = max(self.strobe, mark.intensity)
                 elif mark.style == "predicted" and self.show_beats:
                     self.pulse = 1.0
                     self.rings.append([0.0, 1.0, True])
@@ -466,6 +504,15 @@ class Canvas(canvas_base()):
                 radiant.paint_static(self, painter, spectrum, active)  # under everything
             self.draw_header(painter, QRectF(margin, 0, width - 2 * margin, header))
             timed = self.perf.measure if not self.static else _untimed
+            # The energy state acts on the whole field: its colour atmosphere under the
+            # picture, the picture displaced as one thing, waves across it. (The graphics
+            # card does its own, in the shaders.)
+            field = not self.static and not gpu and self.now is not None and self.response.colours is not None
+            if field:
+                painter.save()
+                with timed("field"):
+                    self.draw_atmosphere(painter, spectrum)
+                    self.displace(painter, spectrum)
             if gpu:
                 if not self.static:
                     with timed("radiant frame"):  # numbers for the card; nothing is drawn
@@ -487,9 +534,16 @@ class Canvas(canvas_base()):
                         self.draw_bars(painter, spectrum)
             if active and radiant is None:
                 if show_spectrum and self.spectrum_place == "behind" and not self.static:
-                    painter.fillRect(spectrum, QColor(5, 6, 10, 150))  # the spectrum steps back
+                    # The spectrum steps back; less so as the energy state pushes contrast up.
+                    # With the field displaced it covers the whole width, so no edge of it shows.
+                    back = QRectF(-60, spectrum.top() - 60, width + 120, spectrum.height() + 120) if field else spectrum
+                    painter.fillRect(back, QColor(5, 6, 10, 150 - round(90 * self.response.contrast)))
                 with timed("layers"):
                     self.draw_layers(painter, spectrum, active)
+            if field:
+                with timed("field"):
+                    self.draw_waves(painter, spectrum)
+                painter.restore()
             if self.static:
                 painter.setPen(QPen(alpha(DIM, 0.45), 2))
                 for y in self._edges.values():  # a grip on each section's upper edge
@@ -570,6 +624,99 @@ class Canvas(canvas_base()):
         self._last_paint = began
         self.painted += 1
 
+    # -- what the energy state does to the whole field (QPainter renderers) ---------------------
+
+    def field_centre(self, rect):
+        """Where waves start: the middle of the radial view, the foot of the bars."""
+        return QPointF(rect.center().x(), rect.center().y() if self.mode == "radial" else rect.bottom() - rect.height() * 0.14)
+
+    def draw_atmosphere(self, painter, rect):
+        """The state's colour over the whole area, as light added under the picture, so dark
+        stays darker than bright and shapes keep their definition."""
+        response = self.response
+        colours = response.colours
+        strength = min(0.3, 0.5 * response.atmosphere * colours.alpha("lighting", "primary"))
+        flash = 0.0 if self.strobe < 0.02 else self.strobe * response.shock * (0.04 if self.reduce_flashing else 0.14)
+        area = QRectF(0, rect.top() - 6, self.width(), rect.height() + 12)
+        # Plain fills over the dark ground, under everything else: as cheap as a fill can be.
+        if strength >= 0.01:
+            painter.fillRect(area, alpha(QColor(colours.rgb("lighting", "primary")), strength))
+        if flash >= 0.005:
+            painter.fillRect(area, alpha(QColor(colours.rgb("shockwave", "highlight")), flash))
+
+    def displace(self, painter, rect):
+        """Move the whole picture as one thing: a slow sway that grows with the energy (wide
+        and wandering for irregular music, small and in time with the beat for regular
+        music), a tremor for rough sound, and a jolt at every hit. A function of audio time
+        and of the impacts; calm music hardly moves it.
+
+        Only ever a shift by whole pixels: a QPainter that is scaled or sheared draws every
+        picture the slow way, which costs several milliseconds a frame. The graphics card
+        does the real thing (bending, rings, waves) in its shaders."""
+        response = self.response
+        kick = min(1.0, self.flash * response.shock)
+        warp, rough = response.warp, response.turbulence
+        if warp < 0.02 and kick < 0.02 and rough < 0.02:
+            return
+        t = self.now + response.drift
+        size = min(rect.width(), rect.height())
+        fluid = 1.0 - 0.7 * response.order
+        dx = size * (0.022 * warp * fluid * (math.sin(t * 1.7) + 0.5 * math.sin(t * 4.3 + 1.0))
+                     + 0.004 * rough * math.sin(t * 37.0)
+                     + 0.014 * kick * math.sin(t * 61.0))  # fmt: skip
+        dy = size * (0.016 * warp * fluid * (math.sin(t * 1.3 + 2.0) + 0.5 * math.sin(t * 3.7))
+                     + 0.004 * rough * math.sin(t * 43.0 + 1.0)
+                     - 0.022 * kick * (0.5 + 0.5 * warp)
+                     - 0.012 * warp * response.order * self.pulse)  # fmt: skip
+        if round(dx) or round(dy):
+            painter.setClipRect(QRectF(0, rect.top() - 6, self.width(), rect.height() + 12))
+            painter.translate(round(dx), round(dy))
+
+    def draw_waves(self, painter, rect):
+        """Every onset and beat still ringing sends a wave from the centre across the whole
+        area: wider and stronger with the state and with the hit, with the fringe colours
+        beside it where colours are pulled apart."""
+        response = self.response
+        if response.shock < 0.03 or not self.rings:
+            return
+        colours = response.colours
+        centre = self.field_centre(rect)
+        far = math.hypot(max(centre.x(), self.width() - centre.x()), rect.height())
+        wave, front = QColor(colours.rgb("shockwave", "primary")), QColor(colours.rgb("shockwave", "highlight"))
+        strength = colours.alpha("shockwave", "primary")
+        fringe = response.chroma * colours.alpha("distortion", "primary")
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for age, hit, predicted in self.rings:
+            progress = age / 0.7
+            power = response.shock * hit * (1.0 - progress) * (0.55 if predicted else 1.0)
+            if power < 0.03:
+                continue
+            radius = far * (0.06 + 0.94 * progress)
+            width = self.scale * (2.0 + 12.0 * power)
+            painter.setPen(QPen(alpha(wave, min(1.0, 0.55 * power * strength)), width))
+            painter.drawEllipse(centre, radius, radius)
+            if power > 0.2:  # the bright front, for the stronger waves
+                painter.setPen(QPen(alpha(front, min(1.0, 0.8 * power * colours.alpha("shockwave", "highlight"))), max(1.0, width * 0.18)))
+                painter.drawEllipse(centre, radius + width * 0.5, radius + width * 0.5)
+            if fringe > 0.15 and power > 0.2:
+                apart = width * 0.5 + self.scale * 10.0 * fringe
+                painter.setPen(QPen(alpha(QColor(colours.rgb("distortion", "primary")), min(1.0, 0.6 * power * fringe)), max(1.0, width * 0.3)))
+                painter.drawEllipse(centre, radius + apart, radius + apart)
+                painter.setPen(QPen(alpha(QColor(colours.rgb("distortion", "secondary")), min(1.0, 0.6 * power * fringe)), max(1.0, width * 0.3)))
+                painter.drawEllipse(centre, max(1.0, radius - apart), max(1.0, radius - apart))
+
+    def state_parts(self, effect, role):
+        """(colour, share) of every energy state the blend is in now: for pictures as large as
+        the view, which are kept one per state and faded across, not made anew per mix."""
+        resolved = self.response.colours
+        version, steps, lift = resolved.key
+        found = []
+        for index, step in enumerate(steps):
+            if step:
+                one = tuple(BLEND_STEPS if at == index else 0 for at in range(len(steps)))
+                found.append((self.colour_config.resolve(one, lift).rgb(effect, role), step / BLEND_STEPS))
+        return found
+
     def active_layers(self):
         """Layers to draw: switched on, and with an analyzer behind them in this session.
         A layer without data from its own analyzer is not drawn at all."""
@@ -600,6 +747,7 @@ class Canvas(canvas_base()):
             lay, view, self.radiant_colours(), self.response, size=(self.width(), self.height()),
             area=(rect.top(), rect.bottom()), spectrum=spectrum, state=self.state, keys=keys,
             glow=(self.glow_colour(), min(1.0, strength)), instrument=radiant.instrument,
+            flashing=0.25 if self.reduce_flashing else 1.0,
         )  # fmt: skip
 
     def radial_geometry(self, rect):
@@ -624,6 +772,7 @@ class Canvas(canvas_base()):
                     ring=(cx, cy, low, high), live=self.radial_live,
                     gain=0.55 + 0.45 * state.musical.value, response=self.response,
                     colour=self.response.voice if layer.key == "vocals" else None,
+                    glow=self.voice_glow() if layer.key == "vocals" else None,
                 )  # fmt: skip
                 with self.perf.measure("layer " + layer.key):
                     layer.paint_stage(painter, stage, state)
@@ -648,6 +797,7 @@ class Canvas(canvas_base()):
                 self.now, self.stage_seconds, self.scale, state.generation, self.font, rect=slot,
                 response=self.response,
                 colour=self.response.voice if layer.key == "vocals" else None,
+                glow=self.voice_glow() if layer.key == "vocals" else None,
             )
             if self.static:
                 layer.paint_static(painter, slot, stage, state)
@@ -783,8 +933,13 @@ class Canvas(canvas_base()):
         if colours is None:
             if len(self._colors) > 2 * HEAT_STEPS + 2:
                 self._colors.clear()
-            colours = spectrum_colors(count, key[1] / HEAT_STEPS)
-            if key[2] is not None:  # the character's colour direction, over the whole spectrum
+            state = self.response.colours
+            if state is not None:  # the energy state's own: low end to high end
+                low, high = state.rgb("spectrum", "primary"), state.rgb("spectrum", "secondary")
+                colours = [mix(low, high, index / max(1, count - 1)) for index in range(count)]
+            else:
+                colours = spectrum_colors(count, key[1] / HEAT_STEPS)
+            if state is None and key[2] is not None:  # the character's colour direction
                 colours = [self.toned(colour, 0.9) for colour in colours]
             self._colors[key] = colours
         return colours
@@ -810,9 +965,21 @@ class Canvas(canvas_base()):
         artist.end()
         return picture
 
+    def voice_glow(self):
+        """The colour of the vocal layer's body of light in the energy state, or None."""
+        state = self.response.colours
+        return None if state is None else state.rgb("vocals", "glow")
+
+    def highlight(self):
+        """What bars are brightened towards at a flash: white, or the energy state's highlight."""
+        state = self.response.colours
+        return "#ffffff" if state is None else state.rgb("spectrum", "highlight")
+
     def glow_colour(self):
         """The background glow's colour, taken towards the character's colour direction."""
         colour = self.glow_base()
+        if self.response.colours is not None and self.condition in ("live", "replay"):
+            return self.response.colours.rgb("lighting", "secondary")
         key = self.tone_key
         if key is None or self.condition not in ("live", "replay"):
             return colour
@@ -862,10 +1029,16 @@ class Canvas(canvas_base()):
         strength = (0.05 + 0.20 * self.intensity + 0.16 * self.flash) * self.response.glow
         theme = self.themed()
         beat = PREDICTED if theme is None else QColor(theme.beat)
-        return [
-            ("glow", self.glow_colour(), min(1.0, strength)),
-            ("beat glow", beat, min(1.0, 0.14 * self.pulse * self.response.glow)),
-        ]
+        if self.response.colours is not None and self.condition in ("live", "replay"):
+            # One picture per energy state, faded across while the state changes; they share
+            # the small store of mixed glows, so the last few states visited are at hand.
+            glows = [
+                ("state glow", colour, min(1.0, strength) * share * self.response.colours.alpha("lighting", "secondary"))
+                for colour, share in self.state_parts("lighting", "secondary")
+            ]
+        else:
+            glows = [("glow", self.glow_colour(), min(1.0, strength))]
+        return glows + [("beat glow", beat, min(1.0, 0.14 * self.pulse * self.response.glow))]
 
     def glow_for(self, colour, key, size):
         """The glow picture in ``colour``. The two fixed colours are kept for good; mixed
@@ -914,8 +1087,8 @@ class Canvas(canvas_base()):
             artist.setPen(Qt.PenStyle.NoPen)
             for index, colour in enumerate(self.colors(count)):
                 fill = QLinearGradient(0, 0, 0, reach)
-                fill.setColorAt(0, mix(colour, "#ffffff", whiten))
-                fill.setColorAt(1, alpha(mix(colour, "#ffffff", whiten / 2), 0.45))
+                fill.setColorAt(0, mix(colour, self.highlight(), whiten))
+                fill.setColorAt(1, alpha(mix(colour, self.highlight(), whiten / 2), 0.45))
                 artist.fillRect(QRectF(index * BAR_STRIPE, 0, BAR_STRIPE, reach), fill)
             artist.end()
             pictures.append(picture)
@@ -1081,7 +1254,7 @@ class Canvas(canvas_base()):
             "spoke colours",
             (count, self.heat_step, self.tone_key),
             lambda: tuple(
-                [mix(c, "#ffffff", whiten) for c in self.colors(count) + self.colors(count)[::-1]]
+                [mix(c, self.highlight(), whiten) for c in self.colors(count) + self.colors(count)[::-1]]
                 for whiten in (0.0, 0.45)
             ),
         )
@@ -1662,6 +1835,23 @@ class VisualizerWindow(QWidget):
         gives the picture its colour direction. Off, everything is drawn as before."""
         self.canvas.character_enabled = bool(enabled)
         self.canvas.update()
+
+    def set_reduce_flashing(self, enabled):
+        """Keep light over the whole picture small and rare, and onsets from whitening the
+        bars more than the plain response does."""
+        self.canvas.reduce_flashing = bool(enabled)
+        self.canvas.update()
+
+    @property
+    def colour_config(self):
+        """The colours of the energy states (``colours.ColourConfig``). Change it through its
+        own methods, then call ``colours_changed``."""
+        return self.canvas.colour_config
+
+    def colours_changed(self):
+        self.canvas.update()
+        if self.canvas.gpu:
+            self.plasma.update()
 
     def set_character_strength(self, strength):
         """How strongly the character is applied, 0 (not at all) to 2."""
