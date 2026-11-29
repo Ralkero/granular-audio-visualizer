@@ -217,14 +217,16 @@ Found while building this; each is covered by a test.
 
 Three kinds of evidence, kept apart.
 
-**Automated tests** (no D-Bus, no player): `tests/test_media_model.py`, 33 tests. Evidence
+**Automated tests** (no D-Bus, no player): `tests/test_media_model.py`, 35 tests. Evidence
 classification (strong, moderate, unreliable IDs, completed metadata, repeats, case and
 spacing, tracks appearing and disappearing); missing fields reading *unavailable*; the
 position clock (run, pause, resume, rate, bounds); the monitor's events with before and after
 values; track changes and metadata updates; metadata arriving after playback starts; a track
 change sent in pieces (ID first, as the browser did; title first and ID after; title and
 artist apart without IDs) counted once, while a quick second skip and a change after the
-settling time still count; manual
+settling time still count; a player that reopens with the track it had (not a change) or
+with another (a change); small `Seeked` signals correcting the clock without being logged;
+manual
 selection that never switches when another player starts, and the several-players warning;
 disappearance and reconnection keeping the selection and giving no track-change evidence;
 ten simulated minutes of a 1%-fast player with answers once a second (estimate never more
@@ -256,7 +258,7 @@ times: drift at each answer 20.0 ms median and at most 20.3 ms against a 2%-fast
 answers 5.2 ms after the question (the stand-in is a Python program; Spotify answered in
 0.4 ms), no failures.
 
-**Full suite** (CachyOS, Python 3.14.10, PySide6 6.12.0): 608 passed, 3 skipped, 3 failed.
+**Full suite** (CachyOS, Python 3.14.10, PySide6 6.12.0): 610 passed, 3 skipped, 3 failed.
 The 3 failures are the known `tests/test_remote.py` failures on Linux (the multiprocessing
 resource tracker; fixed outside this branch); the skips need ONNX Runtime and PyTorch.
 `ruff check .` is clean.
@@ -284,6 +286,35 @@ steps 1 to 14: their result rests on what the owner saw in the window. Not recor
 steps 8, 9 and 11 asked to note (whether *Track details completed* lines followed a skip,
 what *previous* did, what replaying the same song logged), and any position-error figure
 during real Spotify playback (step 4 was judged by eye).
+
+**The owner's second session, with an exported report (real hardware, 2026-11-29; about 8½
+minutes, Spotify as the source, the media code of this branch as it was before the two fixes
+below).** From GMV's own report, not from what was seen:
+
+- 369 position questions to Spotify while it was the source, 369 answers (1.9 ms median,
+  19.6 ms at most), no failures, no errors.
+- **Position precision during playback:** the estimate differed from Spotify's answer by
+  0.29 ms median and 0.85 ms at the 95th percentile, over 353 steady answers. The largest
+  difference, 501 ms, came once: in the second after a song ended by itself, the estimate
+  (started from 0 when the new track's metadata arrived) was half a second ahead of what
+  Spotify then reported; the next answer corrected it.
+- **Track changes:** five real ones (one song ending by itself, skips, and a skip forward
+  followed by one back), each a track-ID change with strong evidence; none arrived in pieces
+  (no *Track details completed*).
+- **Closing and reopening:** disconnected, then followed again 3.9 s later as the selected
+  source, without choosing it.
+- **Two flaws found, both fixed after this session:**
+  - On reopening, Spotify said "no track" for a quarter of a second and then the track it
+    had before closing; that was counted as a sixth, false, track change. The first track
+    after a reopening is now compared with the track the player had when it closed: the same
+    track is logged as *Metadata changed* ("the track it had before it closed"), not counted.
+  - Spotify sent 12 `Seeked` signals; 10 of them moved the position by 0.2 s or less (around
+    track changes and at the end of a song) and only 2 were seeks anyone made. A `Seeked`
+    that lands within 0.25 s of the estimate (`SMALL_SEEK_S`) now corrects the clock and is
+    counted (`small_seeks_not_logged`) but is not logged as a seek.
+  The two fixes are covered by automated tests; they have not been seen again on real
+  playback.
+- Not in the report: a replay of the same song.
 
 ## What the players exposed (observed, read only)
 
@@ -331,6 +362,8 @@ follows it while it plays.
   the rest of that change. A player without usable track IDs that really changes track twice
   within a second shows the second change as *Track details completed* (visible in the log,
   but not counted). A new track ID always counts.
+- A `Seeked` that lands within 0.25 s of where the estimate already was is not logged as a
+  seek; a deliberate seek that short is not shown.
 - Seeks while paused are found only when the player announces them or when it is asked
   (once a second for the source and the highlighted session).
 - The stand-in players cannot send an empty string list as `as` or a small number as `x`
@@ -383,8 +416,8 @@ what that leaves unrecorded is under *Tests and results*.
 
 ## Is a Song Profile Editor viable?
 
-**Viable for knowing which song is playing and when it starts, on the owner's test; how
-precisely GMV knows the position within a song during real playback is not yet measured.**
+**Viable, on the evidence so far: GMV knows which song Spotify is playing, when it starts,
+and where in the song it is to within about a millisecond in steady playback.**
 
 What the owner's test on Spotify showed, together with the tests: GMV finds Spotify by
 itself, follows play, pause and resume, sees seeks, recognizes next, previous and a song
@@ -393,21 +426,22 @@ reopening, keeps a second player apart without switching its source, and agrees 
 sound it captures. That is what a Song Profile Editor needs to attach a profile to the right
 song and to know when the song begins.
 
+Measured in the owner's second session (above): the estimated position stayed within 0.3 ms
+of Spotify's own (median; 0.85 ms at the 95th percentile), apart from one half-second
+correction in the second after a song ended by itself. That is far finer than placing a
+profile's sections needs. Spotify sent every track change whole.
+
 Still open:
 
-- **Timing precision during real playback.** How far off the estimated position is while
-  Spotify plays decides how finely a profile's sections could be placed. On stand-ins it
-  stays within about 20 ms of a player whose clock runs 2% fast, and Spotify answers position
-  questions in under 1 ms, so tens of milliseconds look achievable; it has not been measured
-  with Spotify playing.
 - **Replaying the same song.** If Spotify keeps the track ID, a replay is seen only as weak
-  evidence (the position returning to the start). What it does was not recorded.
-- **Changes in pieces.** A real browser sent one change in three pieces; the monitor now
-  counts it once. Whether Spotify does the same was not recorded.
+  evidence (the position returning to the start). What it does has not been recorded.
+- **The half second after a song ends by itself.** For about a second the estimate can be up
+  to half a second ahead; an editor should take a track's start from the first position
+  answer after the change, not from the moment the metadata arrives.
+- The two fixes made after the second session have not been seen on real playback.
 
 Limits that stay: Linux only until a Windows backend exists; GMV cannot prove that the sound
 it captures comes from the player it follows; it relies on what each player reports.
 
-**Recommended next step:** a short read-only measurement while Spotify plays (a few minutes
-with a few skips and a replay, then **Export report**), to put a number on the position
-precision and record what a replay sends. Then plan the Song Profile Editor on that basis.
+**Recommended next step:** plan the Song Profile Editor. A replay of the same song can be
+checked along the way with one more exported report.

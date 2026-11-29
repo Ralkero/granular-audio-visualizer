@@ -497,7 +497,7 @@ class MediaSessionsWindow(QWidget):
                 if drift
                 else "not measured yet"
             )
-            + f" · seeks: signalled {stats['seeks_signalled']}, found by query {stats['seeks_found_by_query']}"
+            + f" · seeks: signalled {stats['seeks_signalled']} ({stats['small_seeks_not_logged']} too small to log), found by query {stats['seeks_found_by_query']}"
             + f" · track-change evidence: strong {evidence['strong']}, moderate {evidence['moderate']}, "
             f"weak {evidence['weak']} · errors {len(self.monitor.errors)}"
         )
