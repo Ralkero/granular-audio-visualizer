@@ -54,3 +54,11 @@ Private session evidence is retained locally in `sessions/`; the public-safe sou
 ## 2026-11-15 addendum: system loopback clock
 
 The callback-anchored PortAudio system backend lost whole 10 ms blocks without any counter or flag when a second engine ran in the same process (90 ms in 600 s; nine blocks), which is the drift reported in Phase 1.1. A native WASAPI loopback backend with per-packet QPC checks replaced it as the default when the helper is built: in the same paired 600 s configuration its timestamp-vs-arrival drift was 0.001 ms with zero drops, discontinuities and re-anchors, and estimated capture-center age p95 was 33.8 ms. See [Milestone 7](PHASE1_1_REPORT.md) for tables and limits. A second native run with the paired application audibly playing gave -0.017 ms drift, again with zero drops and discontinuities. This is one device and two runs; physical latency and physical device changes remain unmeasured/unrun. The "Timing limits" statement above about the system backend describes the PortAudio fallback only.
+
+## 2026-11-29 addendum: settings as a full page of tabs
+
+Details and the manual test: [SETTINGS_PAGE.md](SETTINGS_PAGE.md).
+
+- **Automated tests** (offscreen Qt, no audio hardware): the seven tabs and their controls, the page filling the window below the top bar and following a resize, reopening on the last tab, Esc, and a running analysis left alone. Full suite on CachyOS: 562 passed, 3 skipped, 4 failed: the 3 known `tests/test_remote.py` failures on Linux and the known timing-dependent replay test in `tests/test_platform_app.py` (it passed 6 runs of 6 alone and in the run before; pull request #1 fixes it); `ruff check .` clean.
+- **Stand-in:** the page rendered offscreen at 1920×1080 and inspected.
+- **Real hardware:** none yet. The owner has not seen it on a real screen.

@@ -98,7 +98,7 @@ def test_linux_offers_system_audio_through_pipewire_and_the_audio_file(window):
     assert offered == [("system", "System audio (PipeWire)"), ("file", "Audio file")]
     assert drawer.settings().source == "system" and Settings().source == "system"
     for hidden in (drawer.devices, drawer.applications, drawer.refresh):
-        assert not drawer.form.isRowVisible(hidden)  # no device or application to choose
+        assert not drawer.forms["Audio source"].isRowVisible(hidden)  # no device or application to choose
     note = drawer.source_note.text()
     assert "default output" in note and "monitor" in note and "Not the microphone" in note
     assert "capture follows it" in note and NOT_YET not in note
@@ -135,7 +135,7 @@ def test_windows_offers_every_source_it_always_did(app, linux, monkeypatch):
         ]
         assert drawer.settings().source == "system" and Settings().source == "system"
         for shown in (drawer.devices, drawer.applications, drawer.refresh):
-            assert drawer.form.isRowVisible(shown)
+            assert drawer.forms["Audio source"].isRowVisible(shown)
         assert "not available" not in drawer.source_note.text()
         assert "Default system output" in main.status.text()
     finally:
