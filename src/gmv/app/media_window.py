@@ -113,6 +113,7 @@ class MediaSessionsWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet(style + STYLE)
         self.monitor, self.backend, self.problem, self.capture = monitor, backend, problem, capture
+        self.shared = False  # the backend belongs to the application's media service
         self.shown_version = -1
         self.last_report = None
         self.rows = {}
@@ -539,9 +540,9 @@ class MediaSessionsWindow(QWidget):
         self.timer.stop()
         if self.add_event in self.monitor.listeners:
             self.monitor.listeners.remove(self.add_event)
-        if self.backend is not None:
+        if self.backend is not None and not self.shared:
             self.backend.stop()
-            self.backend = None
+        self.backend = None
         self.close()
         self.deleteLater()
 
@@ -550,8 +551,16 @@ def _clock(wall):
     return datetime.fromtimestamp(wall).strftime("%H:%M:%S")
 
 
-def open_media_window(parent=None, style="", capture=None):
-    """The window, reading this system's media sessions from now on."""
+def open_media_window(parent=None, style="", capture=None, service=None):
+    """The window, reading this system's media sessions from now on. With ``service``
+    (``media.service.MediaService``, already started) it shows that one reader, which
+    the application shares with the song profiles and stops itself."""
+    if service is not None:
+        window = MediaSessionsWindow(
+            service.monitor, service.backend, service.problem, capture, parent, style
+        )
+        window.shared = True
+        return window
     backend, problem = open_backend()
     monitor = MediaMonitor()
     window = MediaSessionsWindow(monitor, backend, problem, capture, parent, style)

@@ -151,6 +151,10 @@ class VisualState:
 
     def reset(self):
         """Forget the history. The stream itself is untouched."""
+        # The song profiles (``profiles.manager.SongProfiles``), when the application has
+        # them: asked once per frame what the energy states should follow. Not reset.
+        if not hasattr(self, "profiles"):
+            self.profiles = None
         self.generation += 1  # lets cached drawings know the history was replaced
         self.frames = Track(self.capacity, 4)  # time, level 0-1, intensity, onset strength
         self.markers = deque(maxlen=2048)
@@ -303,7 +307,12 @@ class VisualState:
             self._silent_from = None
         self._observe(frame.segment, frame.timestamp)
         self.musical.step(frame)
-        self.energy.step(frame, self.musical)
+        profiles = self.profiles
+        self.energy.step(
+            frame,
+            self.musical,
+            None if profiles is None else lambda detected: profiles.shape(detected, arrival, frame.replayed),
+        )
         # Presence weights change with the models' judgements, a few times a second at most:
         # looked up every fifth frame (100 ms), counted in frames so replay does the same.
         if self._weights_age % 5 == 0 or len(self._weights) != len(self.live):
