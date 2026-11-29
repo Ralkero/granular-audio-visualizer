@@ -1,4 +1,5 @@
-"""The application: one window. The visualizer fills it; settings slide in from the right."""
+"""The application: one window. The visualizer fills it; settings open as a page of tabs
+over it, below the top bar."""
 
 import json
 import os
@@ -8,10 +9,7 @@ from pathlib import Path
 from threading import Thread
 
 from PySide6.QtCore import (
-    QEasingCurve,
-    QPoint,
     QPointF,
-    QPropertyAnimation,
     QSettings,
     Qt,
     QTimer,
@@ -36,6 +34,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSlider,
     QSpinBox,
+    QTabWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -55,7 +54,9 @@ from .controller import (
     discover,
 )
 
-DRAWER_WIDTH = 440
+# The settings page fills the window; its controls stay in a column of this width, centred,
+# so they do not stretch across a wide screen.
+SETTINGS_WIDTH = 860
 # What "system" captures, where a system says more than the general sentence.
 SYSTEM_NOTES = {
     "linux": "Everything the system plays on its default output: Spotify, games, browsers "
@@ -66,8 +67,21 @@ SYSTEM_NOTES = {
 STYLE = """
 QWidget#app { background: #05060a; }
 QWidget#topbar { background: #0a0c13; border-bottom: 1px solid #1c2030; }
-QFrame#drawer { background: #0d1018; border-left: 1px solid #262b3a; }
-QScrollArea, QWidget#drawerBody { background: transparent; border: none; }
+QFrame#drawer { background: #0d1018; }
+QScrollArea, QWidget#drawerBody, QWidget#drawerPage { background: transparent; border: none; }
+QTabWidget::pane { border: none; border-top: 1px solid #262b3a; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #262b3a; border-radius: 5px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: #3b4460; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QTabWidget::tab-bar { left: 22px; }
+QTabBar { background: transparent; }
+QTabBar::tab { color: #8089a0; background: transparent; border: none;
+    border-bottom: 2px solid transparent; padding: 9px 16px; margin-right: 2px;
+    font-size: 13px; }
+QTabBar::tab:hover { color: #c9cfdd; }
+QTabBar::tab:selected { color: #e8ebf4; border-bottom: 2px solid #22d3ee; font-weight: 600; }
 QLabel { color: #8089a0; font-size: 12px; }
 QLabel#title { color: #e8ebf4; font-size: 15px; font-weight: 600; }
 QLabel#heading { color: #e8ebf4; font-size: 11px; font-weight: 600; letter-spacing: 2px;
@@ -126,7 +140,12 @@ def row(*widgets):
 
 
 class SettingsDrawer(QFrame):
-    """Every control that is not Start/Stop. Reading ``settings()`` never has side effects."""
+    """Every control that is not Start/Stop, as a page that fills the window below the top
+    bar: one tab per section. Reading ``settings()`` never has side effects.
+
+    (It was a drawer at the right edge; the name stays so that code and saved settings that
+    say ``drawer`` keep working.) A section is a ``build_`` method that calls ``heading``,
+    which opens the section's tab; the rows it adds to ``self.form`` go on that tab."""
 
     engine_changed = Signal()  # something that needs a restart to take effect
     sensitivity_changed = Signal(str, float)  # applies to the running analysis at once
@@ -136,24 +155,25 @@ class SettingsDrawer(QFrame):
     def __init__(self, view, parent=None):
         super().__init__(parent, objectName="drawer")
         self.view = view
-        self.setFixedWidth(DRAWER_WIDTH)
+        self.setAutoFillBackground(True)  # it covers the picture; nothing shows through
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
         head = QHBoxLayout()
-        head.setContentsMargins(22, 16, 16, 6)
+        head.setContentsMargins(38, 16, 22, 8)
         head.addWidget(QLabel("Settings", objectName="title"), 1)
         self.close_button = QPushButton("Close")
+        self.close_button.setToolTip("Back to the visualizer (Esc)")
         head.addWidget(self.close_button)
         outer.addLayout(head)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        body = QWidget(objectName="drawerBody")
-        self.form = QFormLayout(body)
-        self.form.setContentsMargins(22, 0, 18, 22)
-        self.form.setVerticalSpacing(9)
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.tabBar().setDrawBase(False)
+        self.tabs.tabBar().setUsesScrollButtons(True)  # a narrow window scrolls the tabs
+        outer.addWidget(self.tabs, 1)
+        self.forms = {}  # section title -> the form on its tab
+        self.form = None  # the form of the section being built
         self.build_source()
         self.build_analysis()
         self.build_visualizer()
@@ -164,7 +184,25 @@ class SettingsDrawer(QFrame):
         self.source_changed()
 
     def heading(self, text, note=None):
-        self.form.addRow(QLabel(text.upper(), objectName="heading"))
+        """Open the tab of a new section: the rows added after this go on it."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page = QWidget(objectName="drawerPage")
+        across = QHBoxLayout(page)
+        across.setContentsMargins(0, 0, 0, 0)
+        body = QWidget(objectName="drawerBody")
+        body.setMaximumWidth(SETTINGS_WIDTH)
+        self.form = QFormLayout(body)
+        self.form.setContentsMargins(38, 18, 38, 28)
+        self.form.setVerticalSpacing(11)
+        self.form.setHorizontalSpacing(18)
+        across.addStretch(1)
+        across.addWidget(body, 100)
+        across.addStretch(1)
+        scroll.setWidget(page)
+        self.tabs.addTab(scroll, text)
+        self.forms[text] = self.form
         if note:
             label = QLabel(note)
             label.setWordWrap(True)
@@ -870,10 +908,6 @@ class MainWindow(QWidget):
         layout.addWidget(self.view, 1)
         self.drawer.hide()
         self.drawer.raise_()
-        self.slide = QPropertyAnimation(self.drawer, b"pos", self)
-        self.slide.setDuration(180)
-        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.slide.finished.connect(self.slide_finished)
         self.drawer_open = False
         self.drawer.close_button.clicked.connect(lambda: self.show_settings(False))
         self.drawer.engine_changed.connect(self.settings_changed)
@@ -1011,33 +1045,27 @@ class MainWindow(QWidget):
         self.view.reset_layout()
         self.sync_layout_controls()
 
-    # -- settings drawer -----------------------------------------------------------------------
+    # -- settings page -------------------------------------------------------------------------
 
-    def drawer_position(self, opened):
-        top = self.view.geometry().top()
-        return QPoint(self.width() - (DRAWER_WIDTH if opened else 0), top)
+    def place_settings(self):
+        """The settings page covers the picture: everything below the top bar."""
+        self.drawer.setGeometry(self.view.geometry())
 
     def show_settings(self, opened):
-        """Slide the drawer. It only covers part of the picture and never stops analysis."""
+        """Show or hide the settings page. It covers the picture and never stops analysis;
+        it opens on the tab it was last on."""
         self.drawer_open = opened
-        self.drawer.setFixedHeight(self.height() - self.view.geometry().top())
-        self.slide.stop()
         if opened:
-            self.drawer.move(self.drawer_position(False))
+            self.place_settings()
             self.drawer.show()
             self.drawer.raise_()
-        self.slide.setStartValue(self.drawer.pos())
-        self.slide.setEndValue(self.drawer_position(opened))
-        self.slide.start()
-
-    def slide_finished(self):
-        if not self.drawer_open:
+        else:
             self.drawer.hide()
+        self.settings_button.setText("Close settings" if opened else "Settings")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.drawer.setFixedHeight(max(100, self.height() - self.view.geometry().top()))
-        self.drawer.move(self.drawer_position(self.drawer_open))
+        self.place_settings()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_F11:
