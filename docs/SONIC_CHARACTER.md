@@ -880,3 +880,224 @@ for `respond`. These are stand-in measurements on generated frames, not live pla
 6. Watch the vocal layer: it should appear only while someone sings, in a colour related to the
    rest of the picture.
 7. The Character button (C) still opens the monitor, to compare the values with what you see.
+
+## Phase D: energy states, whole-picture effects and colour customization
+
+Phase D makes character-responsive visuals answer the music at once and with the whole
+picture. It keeps Phase C's one shared response and adds to it: five energy states, effects
+that act on the whole field, and colours the user can change for every effect in every state.
+It adds no second response system and no visual element per dimension.
+
+The division of work:
+
+- **Energy decides how intense the picture is.** It is fast and does not wait for anything.
+- **The Sonic Character decides how that intensity is expressed.** It is slow, as before, and
+  until it is known the expression is neutral.
+- **The vocal layer** is still shown only on the activity model's judgement.
+
+### The five energy states
+
+`gmv.visualizer.energy.EnergyStates` lives in the visual state beside `MusicalIntensity` and is
+stepped with the same frames. It does not change that calculation: it reads the quiet and loud
+reference levels `MusicalIntensity` keeps and places a faster reading of the level between them,
+blended with the same low-end weight and onset rate (65% / 25% / 10%).
+
+| State | Begins at energy | Default palette |
+|---|---:|---|
+| 1 Calm | 0 | midnight blue, deep blue, ice blue, subtle cyan |
+| 2 Building | 0.22 | teal, cobalt, turquoise, brighter cyan |
+| 3 Driving | 0.40 | indigo, violet, electric blue, cyan |
+| 4 Intense | 0.58 | electric purple, hot pink, magenta, bright cyan |
+| 5 Explosive | 0.74 | ultraviolet, neon magenta, orange-red, white |
+
+**Why these thresholds.** They follow from how the signal behaves, not from a measured library
+of music:
+
+- Music that has been evenly loud from the start sits at about 0.4 to 0.55, in Driving: without
+  contrast the level counts for a third of its scale (that is `MusicalIntensity`'s own rule),
+  and the low end and the activity decide the rest.
+- Once a quieter passage has been heard, the loudest passages reach 0.75 to 0.9.
+- The most any mix can reach is 1.0, and that needs level, low end and activity together.
+
+They are constants at the top of `energy.py` (`THRESHOLDS`) and are expected to be adjusted
+after listening.
+
+**Timings** (all by audio time; constants in `energy.py`):
+
+| What | Chosen | Result on generated frames |
+|---|---|---|
+| Level averaging | 0.06 s rising, 0.16 s falling | |
+| Energy easing | 0.05 s rising, 0.16 s falling | |
+| Quiet to heaviest | | top state reached in under 0.15 s |
+| Palette change | 0.065 s rising, 0.11 s falling | complete in about 0.2 s up, 0.35 s down |
+| Heaviest to quiet | | state left within 0.35 s, calm within 0.7 s |
+| Impact on the whole picture | | the next drawn frame after the onset is due |
+
+**Stability.**
+
+- Rising is immediate and goes straight to the state the energy is in: Calm to Explosive is one
+  step. The states passed on the way last a frame or two and the palette never settles in them.
+- Falling needs the energy to stay under the state's threshold by 0.035: for 0.12 s when it has
+  fallen two states or more (a real drop), for 0.7 s when it is one state down. The longer wait
+  keeps a drum beat from switching the state with every hit.
+
+### What each state does
+
+`CharacterResponse.respond(base, strength, musical, energy, colours)` returns the same
+`Response` as before, now also carrying the state's gains, the whole-picture amounts and the
+colours of the moment. `PROFILES` in `visualizer/character.py` holds each state's values; the
+character then bends them:
+
+| Dimension | What it bends |
+|---|---|
+| Force | impact, motion, how hard waves push |
+| Brightness | shine, bloom, the atmosphere; lighter or darker colours |
+| Pace | the speed of ambient motion (as in Phase C), on top of the state's own speed |
+| Regularity | `order`: displacement as a wandering flow (irregular) or as rings in time (regular) |
+| Roughness | colour separation and the tremor |
+| Density | plasma and glow |
+| Dynamics | how far apart the states are, and contrast |
+
+So two passages of equal energy look different: a clean, regular one is displaced in rings with
+colours together; a rough, irregular one is carried about by a flow with colours pulled apart.
+
+### Whole-picture effects
+
+| Effect | On the graphics card (Radiant) | QPainter (Classic, Spectrum bars, Radiant fallback) |
+|---|---|---|
+| Displacement | every scene pass bends: a flow or rings (`common.glsl`), stronger with the state | the whole view shifts by whole pixels: a sway, a tremor, a jolt at each hit; bars carry a travelling wave |
+| Onset waves | a front leaves the centre at each onset and pulls the picture outward as it passes (`waves.glsl`); its light is added in `composite.frag` | rings from the centre across the whole area |
+| Colour separation | the scene is read twice more along the line from the centre; edges get the two fringe colours | fringe-coloured rings beside the stronger waves only |
+| Colour atmosphere | the state's colour, most towards the dark edges | the state's colour under the picture; the background glow in the state's colour |
+| Contrast | light and dark pushed apart, colours fuller | the dimming of the spectrum behind instrument layers is eased |
+
+Things worth knowing:
+
+- No further buffer is used on the graphics card. The smoke is still moved by beats only, never
+  by onsets (it does not include `waves.glsl`).
+- The QPainter versions are reduced on purpose. A scaled or sheared QPainter draws every
+  picture the slow way (several milliseconds a frame), so the view is only ever shifted.
+- Calm leaves the picture nearly still: displacement 4% of full, no colour separation.
+- **Flashing.** Onset waves are local light. Light over the whole picture comes only with a
+  strong hit and never more often than once in 0.32 s of audio time (QPainter), or with the
+  beat (graphics card), and is small. **Reduce flashing** in Settings makes it smaller still and
+  keeps onsets from whitening the spectrum more than the plain response does.
+
+### Colours and themes
+
+`gmv.visualizer.colours.ColourConfig` holds every colour the states draw with: for each effect
+and each of its roles, five colours, one per state.
+
+| Effect | Roles |
+|---|---|
+| Main visualizer | low end, high end, peaks and flashes |
+| Core and plasma | body, depths, glow |
+| Vocal visualization | strands, body of light |
+| Global lighting and glow | atmosphere, background glow |
+| Full-screen distortion | fringe outward, fringe inward |
+| Shockwaves and impacts | wave, front and flash |
+| Particles and highlights | particles, streaks |
+
+- Effects with a strength of their own (vocals, lighting, distortion, shockwaves) also carry an
+  opacity.
+- The instruments other than the voice keep their own colours (Radiant's palette, as before),
+  so they stay recognisable.
+- **Themes.** Built-in: Default Energy, Blue Atmosphere, Redline, Ultraviolet. They cannot be
+  changed, renamed, deleted or overwritten. A custom theme is the whole set: every effect,
+  every role, all five states. Save as, apply, duplicate, rename, delete, restore default.
+- **Automatic or customized.** Automatic draws the built-in default whatever has been edited;
+  any edit or applied theme switches to customized.
+- **Saved** with the other settings: the working colours, the user's themes, the mode, recent
+  colours and swatches. Unreadable saved data falls back to the default, piece by piece.
+- A theme changes colours only. The energy states, the effects and the analysis do not read it.
+
+### Settings → Appearance → Colors
+
+In the Settings drawer, **Appearance — Colors** has the theme list, **Customize colors…** and
+**Reduce flashing**. The button opens the Colors window:
+
+- **Themes** across the top, with Save as, Duplicate, Rename, Delete and Restore default, and
+  the choice between the automatic and the customized palette.
+- **Effects** down the left.
+- **The selected effect's colours** in the middle: a row per role, a column per state, so it is
+  plain which colour belongs to which state. While music plays, the column of the present state
+  is marked. **Reset this effect** returns it to the built-in default.
+- **The picker** on the right (`gmv.app.colour_picker.ColourPicker`): a large saturation and
+  brightness field, a vertical hue bar, hexadecimal entry, RGB and HSV numbers, the new colour
+  above the previous one, recently used colours, saved swatches, and opacity where the effect
+  has one. It is GMV's own widget on Qt; no library was added.
+
+Every change is drawn on the next frame.
+
+### Tests
+
+- `tests/test_energy_states.py` (24): the five states; generated music reaching each; evenly
+  loud music in the middle; the speed up and down; rising faster than falling; no flicker on a
+  boundary; the two waits; drum hits; the blend; determinism and frame spacing;
+  `MusicalIntensity` left untouched; the response without the states, without the character,
+  per state, by character and by strength; every renderer drawing the states differently and
+  the plain picture unchanged; the switch; flashing; the shader uniforms.
+- `tests/test_colour_customization.py` (22): effects and roles; the default palettes; one colour
+  set and no other; resolving and mixing; automatic against customized; themes saved, applied,
+  duplicated, renamed, deleted; built-in themes protected; resetting; a restart and damaged
+  data; hex, RGB and HSV agreeing; a mistyped hex; hue kept through grey; opacity; picking by
+  position; previous, recent and saved colours; the Colors window; a colour drawn on the next
+  frame; themes switched while music plays; the application's settings across a restart.
+- One more test on the graphics card in `tests/test_radiant_plasma.py`: the states differ in
+  colour and not only brightness, dark areas are kept, each effect alone changes the picture, a
+  wave needs an onset and is strongest at its front.
+
+### Performance (measured on CachyOS, generated frames)
+
+`scripts/benchmark_energy_states.py`: the same generated moment, with two onsets still ringing.
+
+| Renderer | Off | Calm | Explosive | Slowest frame in a change of state |
+|---|---:|---:|---:|---:|
+| Spectrum bars, 1280×720 | 1.5 ms | 3.3 ms | 5.1 ms | 10.2 ms |
+| Classic, 1280×720 | 3.5 ms | 4.0 ms | 6.1 ms | 8.4 ms |
+| Radiant (QPainter), 1280×720 | 4.9 ms | 5.0 ms | 8.1 ms | 10.0 ms |
+| Radiant (RX 9070 XT), 1280×800 | 3.7 ms | 4.1 ms | 4.1 ms | |
+| Radiant (RX 9070 XT), 1920×1080 | 6.3 ms | 6.9 ms | 6.8 ms | |
+| Radiant (RX 9070 XT), 2560×1440 | 10.6 ms | 11.4 ms | 12.0 ms | |
+
+- The energy states cost 5 µs per analysis frame and the response 46 µs per
+  drawn frame.
+- Python memory over 1,200 changes of state with colour edits: 678 KiB after 300,
+  787 after 600, 828 after 1,200. It slows and levels off; view-sized glow pictures
+  stay at four.
+- The graphics-card figures include reading the picture back, which a window does not do.
+
+**Concerns.**
+
+- The QPainter renderers cost a few milliseconds more per frame in the top states. At 1280×720
+  that is well inside a 60 Hz frame; at 2560×1440 on a slow processor it may not be. Not
+  measured on real playback.
+- 1280×800 is the Steam Deck's size, but the figure is from this desktop card. Nothing here was
+  run on a Deck.
+
+### Limits
+
+- **Not yet seen on real playback.** Thresholds, timings, gains and palettes are first choices,
+  checked on generated frames and generated pictures only.
+- Music with no quiet passage stays in the middle states until it has shown some contrast.
+- On the QPainter renderers displacement is a shift, colour separation shows only beside waves,
+  and the colour atmosphere is a flat wash. The graphics card has the full effects.
+- A slow tempo (under about 85 beats a minute) with strong hits can still step the state up and
+  down once per beat.
+- Radiant's own palette editor is unchanged and still colours the instruments and the ground;
+  while character-responsive visuals are on, the other Radiant roles take the state's colours.
+- Track changes are still not detected.
+
+### Trying it
+
+1. Start GMV, choose **System audio (PipeWire)** in Settings, press **Start**, play music.
+2. Play a quiet intro that runs into a heavy passage. The picture should change within a
+   fraction of a second: blue and nearly still, then magenta, moving, with waves at each hit.
+3. Play a heavy passage that stops dead. The picture should calm within about half a second.
+4. Try Spectrum bars, Radial with Classic, and Radial with Radiant.
+5. **Settings → Appearance — Colors → Customize colors…**: pick an effect, click a colour under
+   the marked state, drag in the picker. The picture follows as you drag.
+6. Apply **Redline** or **Ultraviolet**; save a theme of your own; quit and start again: it is
+   still there.
+7. **Character strength** still scales all of it; **Character-responsive visuals** off gives the
+   old picture exactly.
