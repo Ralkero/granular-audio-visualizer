@@ -32,6 +32,10 @@ uniform float u_plasma, u_motion, u_impact, u_shine;
 // The character of the music: how far everything is distorted (rough, noisy sound), 0..1.
 // At 0 the picture is exactly the undistorted one.
 uniform float u_turbulence;
+// The energy state: how far the whole picture flows (u_warp), and whether as a fluid or as
+// regular rings (u_order). Both 0..1; at 0 nothing is moved. The waves of onsets are in
+// waves.glsl, for the passes that include it (the smoke answers beats only, and does not).
+uniform float u_warp, u_order;
 
 const float TAU = 6.28318530718;
 const float PI = 3.14159265359;
@@ -49,6 +53,19 @@ vec2 position() {
         vec2 fine = vec2(vnoise(vec3(p * 17.0, u_time * 6.0)), vnoise(vec3(p * 17.0 + 3.1, u_time * 6.0 + 9.0))) - 0.5;
         p += u_turbulence * far * (0.085 * broad + 0.022 * (0.4 + u_level) * fine);
     }
+    if (u_warp > 0.001) {
+        // The whole field flows: for irregular music a broad slow current that carries
+        // everything with it, for regular music rings running outwards in step. The beat
+        // pushes it out a little either way.
+        float r = length(p);
+        vec2 out_ = r > 1e-4 ? p / r : vec2(0.0);
+        vec2 flow = vec2(vnoise(vec3(p * 1.25, u_time * 0.45)), vnoise(vec3(p * 1.25 + 11.0, u_time * 0.45 + 3.0))) - 0.5;
+        float rings = sin(r * 10.0 - u_time * 3.4);
+        p += u_warp * (mix(0.30 * flow, 0.035 * rings * out_, u_order) - 0.03 * u_pulse * out_ * smoothstep(0.0, 0.5, r));
+    }
+#ifdef ONSET_WAVES
+    p = waved(p);
+#endif
     return p;
 }
 

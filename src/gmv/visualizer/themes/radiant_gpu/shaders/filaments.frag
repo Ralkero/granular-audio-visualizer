@@ -1,4 +1,5 @@
 #version 330
+#include "waves.glsl"
 #include "common.glsl"
 // Electricity: thin, crooked, branching lines of light.
 //

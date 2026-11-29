@@ -49,6 +49,7 @@ from ..visualizer.themes import THEMES
 from ..visualizer.themes import radiant_palette
 from ..visualizer.window import VisualizerWindow
 from .character_monitor import CharacterMonitor
+from .colour_studio import ColourStudio
 from .controller import (
     DEFAULT_EDGES,
     SessionController,
@@ -159,6 +160,7 @@ class SettingsDrawer(QFrame):
         self.build_source()
         self.build_analysis()
         self.build_visualizer()
+        self.build_appearance()
         self.build_instruments()
         self.build_sessions()
         self.build_diagnostics()
@@ -350,6 +352,65 @@ class SettingsDrawer(QFrame):
         self.form.addRow(self.character_visuals)
         self.form.addRow("Character strength", self.character_strength)
         self.form.addRow(row(self.reset, self.fullscreen))
+
+    # -- appearance: the colours of the energy states -------------------------------------------
+
+    def build_appearance(self):
+        self.heading(
+            "Appearance — Colors",
+            "The colours of the five energy states, Calm to Explosive, for every effect. They "
+            "are drawn while Character-responsive visuals are on.",
+        )
+        self.colour_theme = Combo()
+        self.colour_theme.setToolTip("A complete set of colours. Choosing one applies it at once.")
+        self.colour_theme.activated.connect(self.choose_colour_theme)
+        self.customize_colours = QPushButton("Customize colors…")
+        self.customize_colours.setToolTip(
+            "Open the colour editor: pick the colour of each effect in each energy state, and "
+            "save sets of colours as themes."
+        )
+        self.customize_colours.clicked.connect(self.open_colours)
+        self.reduce_flashing = QCheckBox("Reduce flashing")
+        self.reduce_flashing.setToolTip(
+            "Keep light over the whole picture small and rare, and keep onsets from whitening "
+            "the spectrum more than usual. Movement and colour are not changed."
+        )
+        self.reduce_flashing.toggled.connect(self.view.set_reduce_flashing)
+        self.studio = ColourStudio(self.view, self, STYLE)
+        self.studio.changed.connect(self.sync_colour_theme)
+        self.form.addRow("Color theme", self.colour_theme)
+        self.form.addRow(self.customize_colours)
+        self.form.addRow(self.reduce_flashing)
+        self.sync_colour_theme()
+
+    def sync_colour_theme(self):
+        config = self.view.colour_config
+        self.colour_theme.blockSignals(True)
+        self.colour_theme.clear()
+        self.colour_theme.addItem("Automatic (built-in default)", None)
+        for name in config.names():
+            edited = " (edited)" if name == config.active and config.modified else ""
+            self.colour_theme.addItem(name + edited, name)
+        index = 0 if config.mode == "automatic" else self.colour_theme.findData(config.active)
+        self.colour_theme.setCurrentIndex(max(0, index))
+        self.colour_theme.blockSignals(False)
+
+    def choose_colour_theme(self, _index=None):
+        config, name = self.view.colour_config, self.colour_theme.currentData()
+        if name is None:
+            config.set_mode("automatic")
+        elif not (name == config.active and config.modified):  # an edited set is kept as it is
+            config.apply(name)
+        else:
+            config.set_mode("custom")
+        self.view.colours_changed()
+        self.studio.refresh()
+        self.sync_colour_theme()
+
+    def open_colours(self):
+        self.studio.show()
+        self.studio.raise_()
+        self.studio.activateWindow()
 
     # -- radial theme and the Radiant palette ---------------------------------------------------
 
@@ -814,6 +875,8 @@ class SettingsDrawer(QFrame):
             "expressive": self.expressive.isChecked(),
             "character_visuals": self.character_visuals.isChecked(),
             "character_strength": self.character_strength.value(),
+            "colours": self.view.colour_config.to_dict(),
+            "reduce_flashing": self.reduce_flashing.isChecked(),
             "radial_theme": self.radial_theme.currentData(),
             "radiant_palette": self.view.radiant_palette.saved(),
             "radiant_effects": self.radiant_effects.currentData(),
@@ -846,6 +909,11 @@ class SettingsDrawer(QFrame):
         self.expressive.setChecked(bool(saved.get("expressive", False)))
         self.character_visuals.setChecked(bool(saved.get("character_visuals", True)))
         self.character_strength.setValue(int(saved.get("character_strength", 100)))
+        self.view.colour_config.restore(saved.get("colours"))
+        self.reduce_flashing.setChecked(bool(saved.get("reduce_flashing", False)))
+        self.studio.refresh()
+        self.sync_colour_theme()
+        self.view.colours_changed()
         # Settings saved before the themes existed: Classic and the factory Radiant palette.
         self.view.radiant_palette.load(saved.get("radiant_palette"))
         self.sync_radiant_controls()
@@ -1322,6 +1390,7 @@ class MainWindow(QWidget):
         if self.remember:
             QSettings().setValue("settings", json.dumps(self.drawer.remembered()))
         self.monitor.close()
+        self.drawer.studio.close()
         self.character.detach()
         self.view.close()
         self.controller.shutdown()

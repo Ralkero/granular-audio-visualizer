@@ -19,7 +19,9 @@ faster for fast music without any jump; events keep their own times.
 
 The character of the music reaches every renderer through the same object:
 ``visualizer.character.CharacterResponse.respond`` returns a response with these gains
-scaled and the last six fields set.
+scaled and the character's fields set. Given the energy states as well, it also sets the
+last fields: what the whole picture does (displacement, waves, colour separation, a colour
+atmosphere) and the colours of the present energy state.
 """
 
 from dataclasses import dataclass
@@ -50,6 +52,17 @@ class Response:
     tone_mix: float = 0.0  # 0..1: how far colours are taken towards ``tone``
     voice: str | None = None  # the colour of the vocal layer
     character: float = 0.0  # 0..2: how strongly the character is applied at all
+    # The energy state of the music (``visualizer.energy``) and what it does to the whole
+    # picture. At these defaults nothing of it is drawn. Only ``respond`` sets them.
+    energy: float = 0.0  # 0..1: the fast reading of the music's energy
+    state: int = 0  # the energy state, 0 (calm) .. 4 (explosive)
+    warp: float = 0.0  # 0..1: fluid displacement of the whole picture
+    order: float = 0.5  # 0 (turbulent) .. 1 (precise): the kind of displacement (regularity)
+    shock: float = 0.0  # 0..1: how strongly impacts send waves across the whole picture
+    chroma: float = 0.0  # 0..1: how far colours are pulled apart
+    atmosphere: float = 0.0  # 0..1: strength of the colour atmosphere over the picture
+    contrast: float = 0.0  # 0..1: how far light and dark are pushed apart
+    colours: object = None  # the colours of this moment (``colours.Resolved``)
 
     def lifted(self, values):
         """Bar heights (an array or a number in 0..1) through the spectrum curve."""

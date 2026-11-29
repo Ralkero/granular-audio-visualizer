@@ -1,4 +1,5 @@
 #version 330
+#include "waves.glsl"
 #include "common.glsl"
 // The four instruments, each a structure of its own kind, in its own zone, in its own
 // colour, drawn from its own live state (radiant_gpu/scene.py: instruments). None of this
@@ -8,6 +9,8 @@
 // and draws nothing. Hiding one moves no other.
 
 uniform vec3 c_vocals, c_guitar, c_bass, c_drums, c_plasma_highlights;
+uniform vec3 c_vocal_glow;   // the soft light behind the vocal ribbons, where it has a colour of its own
+uniform float u_vocal_glow;  // 1 where it has, else 0: the ribbons' colour
 uniform vec2 u_band_vocals, u_band_guitar, u_band_bass, u_band_drums;
 
 #include "vocals.glsl"

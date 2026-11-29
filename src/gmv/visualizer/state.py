@@ -21,6 +21,7 @@ from ..models import (
 )
 from .dominance import DEFAULT_EDGES, Dominance
 from .character import CharacterResponse
+from .energy import EnergyStates
 from .intensity import MusicalIntensity
 from .lanes import LaneBoard, Track
 from .live import Live
@@ -173,6 +174,8 @@ class VisualState:
         # How intense the music is as a whole, 0..1, whatever is shown: ``musical.value``.
         # Any visualizer mode may read it.
         self.musical = MusicalIntensity()
+        # The five energy states: a faster reading between the same references (``energy``).
+        self.energy = EnergyStates()
         # What kind of sound the music is, as one response for every renderer
         # (``character.CharacterResponse``): fed with the same messages, eased by audio time.
         if getattr(self, "character", None) is None:
@@ -300,6 +303,7 @@ class VisualState:
             self._silent_from = None
         self._observe(frame.segment, frame.timestamp)
         self.musical.step(frame)
+        self.energy.step(frame, self.musical)
         # Presence weights change with the models' judgements, a few times a second at most:
         # looked up every fifth frame (100 ms), counted in frames so replay does the same.
         if self._weights_age % 5 == 0 or len(self._weights) != len(self.live):

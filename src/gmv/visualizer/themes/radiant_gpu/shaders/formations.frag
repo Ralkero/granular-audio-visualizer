@@ -1,4 +1,5 @@
 #version 330
+#include "waves.glsl"
 #include "common.glsl"
 // The concentric formations: what the composition is built of. Each has its own noise,
 // scale, direction and driver; none is an outline.

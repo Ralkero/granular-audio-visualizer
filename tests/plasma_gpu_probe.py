@@ -403,6 +403,60 @@ def main(out):
     result["field tint plain"] = tint(picture(base, ("plasma_field",)))
     result["field tint toned"] = tint(picture(found_c, ("plasma_field",)))
 
+    # -- the energy states: what they do to the whole picture -----------------------------------------
+    from gmv.visualizer.character import CharacterResponse, state_palette
+    from gmv.visualizer.colours import ColourConfig
+    from gmv.visualizer.energy import EnergyStates
+
+    scheme = ColourConfig()
+
+    def in_state(index, **changes):
+        energy = EnergyStates()
+        energy.state, energy.presence = index, 1.0
+        energy.weights = [1.0 if at == index else 0.0 for at in range(5)]
+        energy.energy = (0.1, 0.3, 0.5, 0.66, 0.9)[index]
+        return replace(CharacterResponse().respond(BASELINE, 1.0, 0.5, energy, scheme), **changes)
+
+    def state_picture(response, **scene):
+        colours = state_palette(palette, ROLES, response.colours)
+        view, spectrum = view_of(lay, geometry, **scene)
+        found = frame.values(lay, view, colours, response, size=(WIDTH, HEIGHT), area=(0, HEIGHT),
+                             spectrum=spectrum, instrument=lambda key: colours[key])  # fmt: skip
+        for key in KEYS:
+            found.update(PLAYING[key])
+        return raw(found, show=0)
+
+    still = dict(warp=0.0, shock=0.0, chroma=0.0, atmosphere=0.0, contrast=0.0, drift=0.0)
+    ringing = dict(onsets=[(0.2, 1.0, 12.1)], flash=0.5)
+    calm, driving, explosive = (state_picture(in_state(index)) for index in (0, 2, 4))
+    result["state repeat difference"] = float(np.abs(state_picture(in_state(4)) - explosive).max())
+    result["state tint calm"], result["state tint explosive"] = tint(calm), tint(explosive)
+    result["state picture difference calm driving"] = float(np.abs(calm - driving).mean())
+    result["state picture difference driving explosive"] = float(np.abs(driving - explosive).mean())
+    result["state light calm"], result["state light explosive"] = float(calm.mean()), float(explosive.mean())
+    result["state dark share explosive"] = float((light(explosive) < 110).mean())
+    held = state_picture(in_state(4, **still))
+    for name in ("warp", "chroma", "atmosphere", "contrast"):
+        shown = state_picture(in_state(4, **(still | {name: 1.0})))
+        result[f"{name} picture change"] = float(np.abs(shown - held).mean())
+        result[f"{name} light ratio"] = float(shown.mean() / max(1e-6, held.mean()))
+    far = radius > 1.5  # the corners of the view, beyond every formation
+    result["atmosphere light far out"] = float(
+        (state_picture(in_state(4, **(still | {"atmosphere": 1.0}))) - held)[far].mean()
+    )
+    quiet_hit = state_picture(in_state(4, **still), **ringing)
+    waved = state_picture(in_state(4, **(still | {"shock": 1.0})), **ringing)
+    result["shock picture change"] = float(np.abs(waved - quiet_hit).mean())
+    front = np.abs(radius - (0.12 + 0.2 * 2.6)) < 0.15  # where the wave of an onset 0.2 s old is
+    result["shock change at the front"] = float(np.abs(waved - quiet_hit)[front].mean())
+    result["shock change elsewhere"] = float(np.abs(waved - quiet_hit)[radius > 1.4].mean())
+    result["shock without an onset"] = float(
+        np.abs(state_picture(in_state(4, **(still | {"shock": 1.0}))) - held).max()
+    )
+    flowing = state_picture(in_state(4, **(still | {"warp": 1.0, "order": 0.0})))
+    ringed = state_picture(in_state(4, **(still | {"warp": 1.0, "order": 1.0})))
+    result["warp fluid against regular"] = float(np.abs(flowing - ringed).mean())
+
     # -- smoke: alive on its own, and moved by beats --------------------------------------------------
     smoke_zone = (radius > rim + 0.08) & (radius < rim + 0.9)
 

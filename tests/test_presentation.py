@@ -351,7 +351,9 @@ def test_the_beat_glow_keeps_its_own_colour_and_hiding_a_layer_stops_nothing(win
 
 
 def test_the_baseline_is_all_ones_and_expressive_is_bounded():
-    character = {"turbulence": 0.0, "drift": 0.0, "tone": None, "tone_mix": 0.0, "voice": None, "character": 0.0}
+    character = {"turbulence": 0.0, "drift": 0.0, "tone": None, "tone_mix": 0.0, "voice": None, "character": 0.0,
+                 "energy": 0.0, "state": 0, "warp": 0.0, "order": 0.5, "shock": 0.0, "chroma": 0.0,
+                 "atmosphere": 0.0, "contrast": 0.0, "colours": None}  # fmt: skip
     for field in fields(Response):
         if field.name in character:  # the character's fields: at rest in both (Phase C)
             assert getattr(BASELINE, field.name) == getattr(EXPRESSIVE, field.name) == character[field.name]
