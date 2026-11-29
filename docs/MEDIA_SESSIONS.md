@@ -273,8 +273,17 @@ playback, and none of Spotify's track changes, seeks or status changes were seen
 browser changed track once, by itself; that change came in three signals (track ID, then
 title, then artist, within 11 ms) and was logged as three track changes, which led to the
 rule above that counts such a change once. What the players exposed is in the next section.
-The owner's hands-on test with the window is the manual test below; until it is done, **no
-step of it has passed**.
+
+**The owner's hands-on test (real hardware: CachyOS, the Spotify desktop app, GMV from
+this branch, 2026-11-29).** The owner ran the 15 steps of the manual test below and
+reported that all of them worked. GMV's own traces confirm that it ran from this branch for
+about 7 minutes and that a 12-second System-audio capture was made at its end (sound at about
+−21 dBFS, falling in its last two seconds, as step 15's pause would make it). No report was
+exported, and the media-session log lives only while GMV is open, so GMV kept no record of
+steps 1 to 14: their result rests on what the owner saw in the window. Not recorded: what
+steps 8, 9 and 11 asked to note (whether *Track details completed* lines followed a skip,
+what *previous* did, what replaying the same song logged), and any position-error figure
+during real Spotify playback (step 4 was judged by eye).
 
 ## What the players exposed (observed, read only)
 
@@ -298,9 +307,12 @@ artist, then the new title, then the new artist, each in a signal of its own, wi
 with them came a `Seeked` signal to a position of more than six hours (its own report, for a
 "live stream" without a length; logged as it came).
 
-Not yet observed with Spotify: what it sends on next, previous, replaying the same track,
-seeking, pause and resume, a track ending, closing and reopening, or while playing at all.
-That is what the manual test is for.
+Seen by the owner on Spotify (2026-11-29, in the window; not recorded by GMV): discovery
+after GMV started, pause and resume, seeks, next, previous and a track ending by itself each
+as a strong track-ID change, closing and reopening, a second player alongside, and agreement
+with the captured sound. Still not observed: what Spotify sends when the same song is
+replayed, whether its track changes arrive in pieces, and how closely the estimated position
+follows it while it plays.
 
 ## Limitations
 
@@ -313,8 +325,8 @@ That is what the manual test is for.
 - A single process that owns two MPRIS names exposes one object; both rows are shown, with a
   note that they share a connection.
 - Track IDs are what each player makes of them. Spotify's change per track in its
-  specification; whether the same track replayed keeps its ID is exactly what the manual test
-  checks. Browsers may give one ID per tab or per page.
+  specification; whether the same track replayed keeps its ID was not recorded in the
+  owner's test. Browsers may give one ID per tab or per page.
 - Within 1 s of a track change, a new title or artist under the same track ID is taken as
   the rest of that change. A player without usable track IDs that really changes track twice
   within a second shows the second change as *Track details completed* (visible in the log,
@@ -366,14 +378,36 @@ passed until you have seen it.
 Then click **Export report** and keep the file (it stays on the computer) in case something
 needs a closer look.
 
+**Result (2026-11-29):** the owner reported all 15 steps as worked. No report was exported;
+what that leaves unrecorded is under *Tests and results*.
+
 ## Is a Song Profile Editor viable?
 
-To be completed with the manual test. The stand-in evidence says the machinery is sound:
-players are found and followed through closing and reopening, every MPRIS change arrives in
-order, a track-ID change is caught as strong evidence, the position estimate stays within
-tens of milliseconds and recovers from seeks, and nothing a player sends can stop GMV. The
-real browser showed that a single track change can arrive in pieces; a profile editor must
-take the settled change, as the monitor now does, not each piece. What decides viability is
-Spotify's own behaviour on the steps above, chiefly whether it changes the track ID on every
-track change and sends `Seeked` on every seek, and how closely the estimated position follows
-it while it plays: none of that has been seen yet.
+**Viable for knowing which song is playing and when it starts, on the owner's test; how
+precisely GMV knows the position within a song during real playback is not yet measured.**
+
+What the owner's test on Spotify showed, together with the tests: GMV finds Spotify by
+itself, follows play, pause and resume, sees seeks, recognizes next, previous and a song
+ending by itself as track-ID changes (strong evidence), follows Spotify through closing and
+reopening, keeps a second player apart without switching its source, and agrees with the
+sound it captures. That is what a Song Profile Editor needs to attach a profile to the right
+song and to know when the song begins.
+
+Still open:
+
+- **Timing precision during real playback.** How far off the estimated position is while
+  Spotify plays decides how finely a profile's sections could be placed. On stand-ins it
+  stays within about 20 ms of a player whose clock runs 2% fast, and Spotify answers position
+  questions in under 1 ms, so tens of milliseconds look achievable; it has not been measured
+  with Spotify playing.
+- **Replaying the same song.** If Spotify keeps the track ID, a replay is seen only as weak
+  evidence (the position returning to the start). What it does was not recorded.
+- **Changes in pieces.** A real browser sent one change in three pieces; the monitor now
+  counts it once. Whether Spotify does the same was not recorded.
+
+Limits that stay: Linux only until a Windows backend exists; GMV cannot prove that the sound
+it captures comes from the player it follows; it relies on what each player reports.
+
+**Recommended next step:** a short read-only measurement while Spotify plays (a few minutes
+with a few skips and a replay, then **Export report**), to put a number on the position
+precision and record what a replay sends. Then plan the Song Profile Editor on that basis.

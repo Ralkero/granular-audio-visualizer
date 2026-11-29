@@ -36,7 +36,7 @@ stand-in sound server), and run on one CachyOS desktop on 2026-11-23, or for the
 | Capture what the system plays on its default output (System audio) | Yes, from the default output's monitor through PipeWire's PulseAudio service; following a change of default output tested against a stand-in only |
 | Capture one output device, one application, or a microphone | **No.** Not offered; see below |
 | Native Arch package (Pacman), with menu entry and icon | Yes, built with `makepkg` from `packaging/arch/` (phase 1c); see [The Arch package](#the-arch-package-cachyos-arch-linux) |
-| Read what media players say they play (MPRIS media sessions, a diagnostic window) | Yes, read only; tested against stand-in players on a private D-Bus bus and read from the real Spotify desktop app and a browser on CachyOS; the owner's hands-on test is open. See [MEDIA_SESSIONS.md](MEDIA_SESSIONS.md) |
+| Read what media players say they play (MPRIS media sessions, a diagnostic window) | Yes, read only; tested against stand-in players on a private D-Bus bus and read from the real Spotify desktop app and a browser on CachyOS; the owner's 15-step hands-on test with Spotify worked (2026-11-29). See [MEDIA_SESSIONS.md](MEDIA_SESSIONS.md) |
 | Flatpak, AUR, other distributions' packages | No |
 
 ## The Arch package (CachyOS, Arch Linux)
