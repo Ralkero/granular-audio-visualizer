@@ -29,6 +29,13 @@ state with ``BLEND_UP_S`` and ``BLEND_DOWN_S``: a change of palette is complete 
 0.2 s going up and 0.35 s coming down. ``steps`` gives it in eighths, so that renderers
 which keep pictures per colour make at most eight on the way.
 
+**Detected and effective.** ``detected`` is the energy as measured here, always. ``energy``
+is what the states and the picture follow: the same number, unless a ``shaper`` is given to
+``step`` (a song profile, ``profiles.manager.SongProfiles.shape``), which may return
+another target for the moment. The shaper sees only that one number and returns one; the
+measurement, the references and everything ``MusicalIntensity`` does are out of its reach.
+Without a shaper, or when it returns what it was given, nothing differs from before.
+
 Everything is eased by the audio time between frames and no clock is read: the same
 recording gives the same states at any frame rate and in replay.
 
@@ -70,7 +77,8 @@ class EnergyStates:
         self.reset()
 
     def reset(self):
-        self.energy = 0.0  # the fast reading, 0..1
+        self.energy = 0.0  # what the states and the picture follow, 0..1 (effective)
+        self.detected = 0.0  # the fast reading as measured, 0..1
         self.raw = 0.0  # before easing
         self.level = None  # the fast level, dB
         self.state = 0
@@ -84,9 +92,10 @@ class EnergyStates:
         self._blend_s = BLEND_UP_S  # the easing of the blend: by the direction of the last change
         self.drift = 0.0  # extra seconds the ambient motion has run, by audio time
 
-    def step(self, frame, musical):
+    def step(self, frame, musical, shaper=None):
         """Take one ``FeatureFrame``. ``musical`` is the ``MusicalIntensity`` that has just
-        taken the same frame."""
+        taken the same frame. ``shaper``, when given, is called with the detected energy
+        and returns the energy to follow (see the module's text)."""
         time = number(frame.timestamp)
         elapsed = 0.02 if self.time is None else time - self.time
         if not 0.0 < elapsed < 1.0:
@@ -99,7 +108,8 @@ class EnergyStates:
         if silent:
             self.raw = 0.0
             self.level = None
-            self.energy = toward(self.energy, 0.0, elapsed, SILENCE_S)
+            self.detected = toward(self.detected, 0.0, elapsed, SILENCE_S)
+            self.energy = self.detected
             self.presence = toward(self.presence, 0.0, elapsed, PRESENCE_S)
         else:
             fast = self.level
@@ -118,8 +128,13 @@ class EnergyStates:
                 + WEIGHTS[1] * weight
                 + WEIGHTS[2] * unit(number(frame.rhythmic_density), *ONSETS_PER_S)
             )
-            rising = self.raw > self.energy
-            self.energy = toward(self.energy, self.raw, elapsed, ATTACK_S if rising else RELEASE_S)
+            rising = self.raw > self.detected
+            self.detected = toward(self.detected, self.raw, elapsed, ATTACK_S if rising else RELEASE_S)
+            self.energy = self.detected
+            if shaper is not None:
+                shaped = shaper(self.detected)
+                if shaped is not self.detected:
+                    self.energy = min(1.0, max(0.0, float(shaped)))
             self.presence = toward(self.presence, 1.0, elapsed, PRESENCE_S)
         self._classify(elapsed)
         for index in range(len(STATES)):  # one easing for all five, so they always add up
@@ -167,7 +182,7 @@ class EnergyStates:
         return tuple(steps)
 
     def summary(self):
-        return {"energy": self.energy, "state": STATES[self.state], "weights": list(self.weights),
+        return {"energy": self.energy, "detected": self.detected, "state": STATES[self.state], "weights": list(self.weights),
                 "changes": self.changes, "presence": self.presence}  # fmt: skip
 
 

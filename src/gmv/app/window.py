@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
 
 from .. import host, paths, sources
 from ..character.live import LiveCharacter
+from ..media.service import MediaService
+from ..profiles.manager import SongProfiles
 from ..visualizer.state import ROWS
 from ..visualizer.themes import DEFAULT as DEFAULT_THEME
 from ..visualizer.themes import THEMES
@@ -966,6 +968,12 @@ class MainWindow(QWidget):
         self.restart_wanted = False
         self.problem = ""
         self.view = VisualizerWindow(self)
+        # One reader of the media sessions for the diagnostic and the song profiles; it
+        # reads nothing until one of the two is opened. The profiles are asked by the
+        # visual state what the energy states should follow (``profiles.manager``).
+        self.media = MediaService()
+        self.song_profiles = SongProfiles(self.media.monitor)
+        self.view.state.profiles = self.song_profiles
         # Sonic Character, Phase B: one more subscriber of the same bus, with its own queue and
         # worker; the monitor window only reads it. Neither touches the view or the analysis.
         self.character = LiveCharacter()
@@ -994,6 +1002,7 @@ class MainWindow(QWidget):
         self.drawer.export_session.clicked.connect(self.export_session)
         self.drawer.replay.clicked.connect(self.choose_replay)
         self.media_window = None  # made when first opened (show_media_sessions)
+        self.profile_window = None  # made when first opened (show_song_profile)
         self.drawer.media_sessions.clicked.connect(self.show_media_sessions)
         self.discovered.connect(self.sources_found)
         # The weights to start with: the environment's, else the first found in the model
@@ -1087,6 +1096,14 @@ class MainWindow(QWidget):
         self.character_button.toggled.connect(self.show_monitor)
         self.monitor.visibility_changed.connect(self.monitor_shown)
         line.addWidget(self.character_button)
+        # The Song Profile editor: a window of its own (P).
+        self.profile_button = QPushButton("Song profile", objectName="section")
+        self.profile_button.setToolTip(
+            "Open the Song Profile editor (P): the song that is playing as a timeline of its "
+            "energy, with sections whose visual intensity you set."
+        )
+        self.profile_button.clicked.connect(self.show_song_profile)
+        line.addWidget(self.profile_button)
         line.addSpacing(10)
         for widget in (self.apply, self.toggle, self.settings_button):
             line.addWidget(widget)
@@ -1167,6 +1184,8 @@ class MainWindow(QWidget):
             self.toggle_fullscreen()
         elif event.key() == Qt.Key.Key_C:
             self.show_monitor(not self.monitor.isVisible())
+        elif event.key() == Qt.Key.Key_P:
+            self.show_song_profile()
         elif event.key() == Qt.Key.Key_Escape and self.drawer_open:
             self.show_settings(False)
         elif event.key() == Qt.Key.Key_Escape and self.isFullScreen():
@@ -1291,11 +1310,26 @@ class MainWindow(QWidget):
             from .media_window import open_media_window
 
             self.media_window = open_media_window(
-                self, STYLE, capture=lambda: self.controller.capture_summary(self.drawer.settings())
+                self,
+                STYLE,
+                capture=lambda: self.controller.capture_summary(self.drawer.settings()),
+                service=self.media.start(self),
             )
         self.media_window.show()
         self.media_window.raise_()
         self.media_window.activateWindow()
+
+    def show_song_profile(self):
+        """The Song Profile editor (``app.song_profile``). Opening it starts reading the
+        media sessions, if the diagnostic has not already."""
+        if self.profile_window is None:
+            from .song_profile import SongProfileWindow
+
+            self.media.start(self)
+            self.profile_window = SongProfileWindow(self.song_profiles, self.media, self, STYLE)
+        self.profile_window.show()
+        self.profile_window.raise_()
+        self.profile_window.activateWindow()
 
     # -- keeping the interface current -----------------------------------------------------------
 
@@ -1401,9 +1435,15 @@ class MainWindow(QWidget):
                 store.setValue(key, Path(path).name)
 
     def closeEvent(self, event):
+        if self.profile_window is not None:
+            self.profile_window.shutdown()
+            self.profile_window = None
         if self.media_window is not None:
             self.media_window.shutdown()
             self.media_window = None
+        self.view.state.profiles = None
+        self.song_profiles.close()
+        self.media.stop()  # before anything else of Qt's D-Bus goes
         self.poller.stop()
         if self.remember:
             QSettings().setValue("settings", json.dumps(self.drawer.remembered()))
