@@ -90,7 +90,7 @@ def test_settings_are_a_full_page_with_one_tab_per_section(window, app):
         "Audio source": drawer.source,
         "Analysis": drawer.beat_tracker,
         "Visualizer": drawer.mode,
-        "Appearance — Colors": drawer.customize_colours,
+        "Appearance — Colors": drawer.studio.effects,
         "Instrument layers": drawer.radial_rings,
         "Sessions": drawer.logging,
         "Diagnostics": drawer.diagnostics,

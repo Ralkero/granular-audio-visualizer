@@ -405,13 +405,16 @@ def test_the_settings_keep_colours_and_themes_across_a_restart(app, tmp_path):
     try:
         drawer = main.drawer
         config = main.view.colour_config
-        assert drawer.colour_theme.currentData() is None and config.mode == "automatic"  # the default, untouched
+        assert drawer.studio.automatic.isChecked() and config.mode == "automatic"  # the default, untouched
+        # The colour editor is the content of the Appearance tab, not a window of its own.
+        assert not drawer.studio.isWindow() and drawer.isAncestorOf(drawer.studio)
+        assert not hasattr(drawer, "customize_colours")
         drawer.studio.apply_theme("Ultraviolet")
         drawer.studio.select("primary", 4)
         drawer.studio.picker.choose("#ff8800")
         drawer.studio.save_theme("Sunset")
         drawer.reduce_flashing.setChecked(True)
-        assert drawer.colour_theme.currentData() == "Sunset" and main.view.canvas.reduce_flashing
+        assert drawer.studio.themes.currentData() == "Sunset" and main.view.canvas.reduce_flashing
         saved = json.loads(json.dumps(drawer.remembered()))
     finally:
         main.close()
@@ -421,15 +424,12 @@ def test_the_settings_keep_colours_and_themes_across_a_restart(app, tmp_path):
         config = other.view.colour_config
         assert config.active == "Sunset" and config.mode == "custom" and "Sunset" in config.names()
         assert config.get("spectrum", "primary", 4) == "#ff8800ff"
-        assert other.drawer.colour_theme.currentData() == "Sunset" and other.drawer.reduce_flashing.isChecked()
+        assert other.drawer.studio.themes.currentData() == "Sunset" and other.drawer.reduce_flashing.isChecked()
         assert other.view.canvas.reduce_flashing
         # Choosing "Automatic" in the settings draws the default again and keeps the theme.
-        other.drawer.colour_theme.setCurrentIndex(0)
-        other.drawer.choose_colour_theme()
+        other.drawer.studio.automatic.setChecked(True)
         assert config.mode == "automatic" and "Sunset" in config.names()
-        index = other.drawer.colour_theme.findData("Redline")
-        other.drawer.colour_theme.setCurrentIndex(index)
-        other.drawer.choose_colour_theme()
+        assert other.drawer.studio.apply_theme("Redline")
         assert config.active == "Redline" and config.colours == BUILTIN["Redline"]
         # Settings saved before any of this existed: the default, automatically.
         other.drawer.restore({})

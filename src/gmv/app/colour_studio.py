@@ -1,9 +1,9 @@
-"""Settings → Appearance → Colors: the colours of the five energy states, and their themes.
+"""Settings → Appearance — Colors: the colours of the five energy states, and their themes.
 
-One window: the themes across the top, the customizable effects down the left, the selected
+The content of that settings tab (``embedded``), or a window of its own: the themes across the top, the customizable effects down the left, the selected
 effect's colours in the middle (a row per role, a column per energy state, so it is plain
 which colour belongs to which state) and the colour picker on the right, editing the cell
-that is selected. Every change is drawn at once by the visualizer behind it; nothing here
+that is selected. Every change is drawn at once by the visualizer; nothing here
 needs a restart. While music plays, the column of the state it is in now is marked.
 
 It only edits a ``visualizer.colours.ColourConfig``: colours, never the energy detection,
@@ -47,8 +47,10 @@ QRadioButton { color: #c9cfdd; font-size: 12px; }
 class ColourStudio(QWidget):
     changed = Signal()  # the colours, the themes or the mode changed
 
-    def __init__(self, view, parent=None, style=""):
-        super().__init__(parent, Qt.WindowType.Window, objectName="studio")
+    def __init__(self, view, parent=None, style="", embedded=False):
+        kind = Qt.WindowType.Widget if embedded else Qt.WindowType.Window
+        super().__init__(parent, kind, objectName="studio")
+        self.embedded = embedded
         self.view = view
         self.config = view.colour_config
         self.setWindowTitle("GMV — Colors")
@@ -134,7 +136,7 @@ class ColourStudio(QWidget):
         body.addLayout(middle, 1)
         body.addWidget(self.picker)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 16)
+        layout.setContentsMargins(*((0, 6, 0, 10) if embedded else (18, 14, 18, 16)))
         layout.setSpacing(12)
         layout.addLayout(themes)
         layout.addLayout(mode)

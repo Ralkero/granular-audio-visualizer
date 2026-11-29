@@ -60,6 +60,8 @@ from .controller import (
 # The settings page fills the window; its controls stay in a column of this width, centred,
 # so they do not stretch across a wide screen.
 SETTINGS_WIDTH = 860
+# The colour editor has three columns side by side and gets more room.
+COLOURS_WIDTH = 1500
 # What "system" captures, where a system says more than the general sentence.
 SYSTEM_NOTES = {
     "linux": "Everything the system plays on its default output: Spotify, games, browsers "
@@ -187,7 +189,7 @@ class SettingsDrawer(QFrame):
         self.build_advanced()
         self.source_changed()
 
-    def heading(self, text, note=None):
+    def heading(self, text, note=None, width=SETTINGS_WIDTH):
         """Open the tab of a new section: the rows added after this go on it."""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -196,7 +198,7 @@ class SettingsDrawer(QFrame):
         across = QHBoxLayout(page)
         across.setContentsMargins(0, 0, 0, 0)
         body = QWidget(objectName="drawerBody")
-        body.setMaximumWidth(SETTINGS_WIDTH)
+        body.setMaximumWidth(width)
         self.form = QFormLayout(body)
         self.form.setContentsMargins(38, 18, 38, 28)
         self.form.setVerticalSpacing(11)
@@ -398,57 +400,21 @@ class SettingsDrawer(QFrame):
             "Appearance — Colors",
             "The colours of the five energy states, Calm to Explosive, for every effect. They "
             "are drawn while Character-responsive visuals are on.",
+            width=COLOURS_WIDTH,
         )
-        self.colour_theme = Combo()
-        self.colour_theme.setToolTip("A complete set of colours. Choosing one applies it at once.")
-        self.colour_theme.activated.connect(self.choose_colour_theme)
-        self.customize_colours = QPushButton("Customize colors…")
-        self.customize_colours.setToolTip(
-            "Open the colour editor: pick the colour of each effect in each energy state, and "
-            "save sets of colours as themes."
-        )
-        self.customize_colours.clicked.connect(self.open_colours)
         self.reduce_flashing = QCheckBox("Reduce flashing")
         self.reduce_flashing.setToolTip(
             "Keep light over the whole picture small and rare, and keep onsets from whitening "
             "the spectrum more than usual. Movement and colour are not changed."
         )
         self.reduce_flashing.toggled.connect(self.view.set_reduce_flashing)
-        self.studio = ColourStudio(self.view, self, STYLE)
-        self.studio.changed.connect(self.sync_colour_theme)
-        self.form.addRow("Color theme", self.colour_theme)
-        self.form.addRow(self.customize_colours)
+        # The colour editor is the tab's content: themes, every effect's colours in each
+        # energy state, and the picker.
+        self.studio = ColourStudio(self.view, self, STYLE, embedded=True)
+        self.studio.setMinimumHeight(520)
+        self.form.addRow(self.studio)
         self.form.addRow(self.reduce_flashing)
-        self.sync_colour_theme()
 
-    def sync_colour_theme(self):
-        config = self.view.colour_config
-        self.colour_theme.blockSignals(True)
-        self.colour_theme.clear()
-        self.colour_theme.addItem("Automatic (built-in default)", None)
-        for name in config.names():
-            edited = " (edited)" if name == config.active and config.modified else ""
-            self.colour_theme.addItem(name + edited, name)
-        index = 0 if config.mode == "automatic" else self.colour_theme.findData(config.active)
-        self.colour_theme.setCurrentIndex(max(0, index))
-        self.colour_theme.blockSignals(False)
-
-    def choose_colour_theme(self, _index=None):
-        config, name = self.view.colour_config, self.colour_theme.currentData()
-        if name is None:
-            config.set_mode("automatic")
-        elif not (name == config.active and config.modified):  # an edited set is kept as it is
-            config.apply(name)
-        else:
-            config.set_mode("custom")
-        self.view.colours_changed()
-        self.studio.refresh()
-        self.sync_colour_theme()
-
-    def open_colours(self):
-        self.studio.show()
-        self.studio.raise_()
-        self.studio.activateWindow()
 
     # -- radial theme and the Radiant palette ---------------------------------------------------
 
@@ -957,7 +923,6 @@ class SettingsDrawer(QFrame):
         self.view.colour_config.restore(saved.get("colours"))
         self.reduce_flashing.setChecked(bool(saved.get("reduce_flashing", False)))
         self.studio.refresh()
-        self.sync_colour_theme()
         self.view.colours_changed()
         # Settings saved before the themes existed: Classic and the factory Radiant palette.
         self.view.radiant_palette.load(saved.get("radiant_palette"))
@@ -1443,7 +1408,6 @@ class MainWindow(QWidget):
         if self.remember:
             QSettings().setValue("settings", json.dumps(self.drawer.remembered()))
         self.monitor.close()
-        self.drawer.studio.close()
         self.character.detach()
         self.view.close()
         self.controller.shutdown()
