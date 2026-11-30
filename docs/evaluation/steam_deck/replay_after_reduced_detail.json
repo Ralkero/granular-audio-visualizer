@@ -1,0 +1,95 @@
+{
+ "radiant_gpu_character": [
+  {
+   "frames_per_second": 45.2,
+   "rate_settled_at": 45.0,
+   "rate_steps_down": 1,
+   "frame_interval_ms": {
+    "p50": 22.18,
+    "p95": 24.39,
+    "p99": 25.76,
+    "max": 28.11
+   },
+   "frames_over_33_ms_percent": 0.0,
+   "paint_ms": {
+    "p50": 2.7,
+    "p95": 3.22,
+    "p99": 3.66,
+    "max": 5.29
+   },
+   "card_ms": {
+    "p50": 7.66,
+    "p95": 9.4
+   },
+   "window_cpu_percent_of_one_core": 47,
+   "window_memory_mib": 330,
+   "soc_power_w_mean": 5.37,
+   "gpu_busy_percent_mean": 35.0,
+   "gpu_clock_mhz_mean": 546.5,
+   "chip_temp_c_max": 58.0,
+   "fan_rpm_mean": 2107.82
+  }
+ ],
+ "radiant_gpu_full": [
+  {
+   "frames_per_second": 45.2,
+   "rate_settled_at": 45.0,
+   "rate_steps_down": 1,
+   "frame_interval_ms": {
+    "p50": 22.14,
+    "p95": 24.63,
+    "p99": 26.19,
+    "max": 27.95
+   },
+   "frames_over_33_ms_percent": 0.0,
+   "paint_ms": {
+    "p50": 2.77,
+    "p95": 3.36,
+    "p99": 3.82,
+    "max": 5.06
+   },
+   "card_ms": {
+    "p50": 8.087,
+    "p95": 9.939
+   },
+   "window_cpu_percent_of_one_core": 47,
+   "window_memory_mib": 329,
+   "soc_power_w_mean": 5.39,
+   "gpu_busy_percent_mean": 43.44,
+   "gpu_clock_mhz_mean": 656.3,
+   "chip_temp_c_max": 58.0,
+   "fan_rpm_mean": 2114.22
+  }
+ ],
+ "radiant_gpu": [
+  {
+   "frames_per_second": 45.4,
+   "rate_settled_at": 45.0,
+   "rate_steps_down": 1,
+   "frame_interval_ms": {
+    "p50": 22.2,
+    "p95": 24.16,
+    "p99": 25.25,
+    "max": 26.34
+   },
+   "frames_over_33_ms_percent": 0.0,
+   "paint_ms": {
+    "p50": 2.67,
+    "p95": 3.37,
+    "p99": 4.0,
+    "max": 5.96
+   },
+   "card_ms": {
+    "p50": 6.668,
+    "p95": 7.83
+   },
+   "window_cpu_percent_of_one_core": 52,
+   "window_memory_mib": 328,
+   "soc_power_w_mean": 5.4,
+   "gpu_busy_percent_mean": 38.13,
+   "gpu_clock_mhz_mean": 568.78,
+   "chip_temp_c_max": 60.0,
+   "fan_rpm_mean": 1849.16
+  }
+ ]
+}

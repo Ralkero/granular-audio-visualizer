@@ -40,9 +40,18 @@ uniform float u_warp, u_order;
 const float TAU = 6.28318530718;
 const float PI = 3.14159265359;
 
+// Where the moved picture is looked up, worked out once per frame for all the scene passes
+// (position.frag) while anything is moving it: xy with the onsets' waves, zw without. When
+// nothing moves the picture (u_positions_ready 0) each pass works its own out, which is then
+// a few multiplications.
+uniform sampler2D u_positions;
+uniform int u_positions_ready;
+
 float vnoise(vec3 x);
 
-vec2 position() {
+// The point of the composition this pixel shows, moved by the character and the energy
+// state but not by the onsets' waves.
+vec2 flowed() {
     vec2 pixel = vec2(v_uv.x, 1.0 - v_uv.y) * u_size;
     vec2 p = (pixel - u_centre) / u_reach;
     if (u_turbulence > 0.001) {
@@ -63,10 +72,25 @@ vec2 position() {
         float rings = sin(r * 10.0 - u_time * 3.4);
         p += u_warp * (mix(0.30 * flow, 0.035 * rings * out_, u_order) - 0.03 * u_pulse * out_ * smoothstep(0.0, 0.5, r));
     }
-#ifdef ONSET_WAVES
-    p = waved(p);
-#endif
     return p;
+}
+
+vec2 position() {
+#ifndef POSITIONS_PASS
+    if (u_positions_ready != 0) {
+        vec4 both = texelFetch(u_positions, ivec2(gl_FragCoord.xy), 0);
+#ifdef ONSET_WAVES
+        return both.xy;
+#else
+        return both.zw;
+#endif
+    }
+#endif
+#ifdef ONSET_WAVES
+    return waved(flowed());
+#else
+    return flowed();
+#endif
 }
 
 float angle_of(vec2 p) {  // clockwise from the top, 0..TAU
@@ -118,6 +142,11 @@ float ridged(vec3 p) {
     }
     return sum / 0.9375;
 }
+
+// Light fainter than this adds less than a fifth of one step of an 8-bit display even on
+// black, at the most any pass multiplies it by: noise that would only be multiplied by less
+// is not worked out. (Where a mask is exactly zero, the test is against zero instead.)
+const float FAINT = 1e-5;
 
 // How much is going on, for brightness and density: never quite nothing.
 float energy() {

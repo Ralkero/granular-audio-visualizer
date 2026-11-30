@@ -11,6 +11,8 @@ fails the view says so once (``failed``) and from then on only clears itself: th
 application carries on with the phase 1 drawing.
 """
 
+from time import perf_counter
+
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
@@ -25,6 +27,13 @@ class PlasmaView(QOpenGLWidget):
         self.source = source  # () -> the frame's values (``frame.values``) or None
         self.renderer = PlasmaRenderer()
         self.problem = ""
+        # When the window's last picture was handed to the display, this view's included:
+        # the end of a frame's work, for pacing (VisualizerWindow.tick).
+        self.swapped_at = None
+        self.frameSwapped.connect(self._swapped)
+
+    def _swapped(self):
+        self.swapped_at = perf_counter()
 
     def initializeGL(self):
         if not self.renderer.initialize():

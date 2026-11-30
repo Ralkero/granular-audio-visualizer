@@ -1,5 +1,8 @@
 # Visualizer performance: baseline, changes, results
 
+On a Steam Deck: see [STEAM_DECK_PERFORMANCE.md](STEAM_DECK_PERFORMANCE.md), which has its own
+baseline, changes and results for that machine.
+
 Measured on the development machine (Ryzen 9 5950X, 32 GB, Windows 11, Python 3.14,
 PySide6 raster painting on the CPU; no GPU path is used or required). Window 1440 x 900 at
 device pixel ratio 1, all four instrument layers on. "Before" is the checkout at the end of

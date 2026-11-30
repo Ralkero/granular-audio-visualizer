@@ -1,0 +1,57 @@
+{
+ "size": "1280x800",
+ "context": {
+  "vendor": "AMD",
+  "renderer": "AMD Custom GPU 0932 (radeonsi, vangogh, ACO, DRM 3.65, 7.2.7-valve2-2-neptune-72-g31504582a073)",
+  "version": "4.6 (Core Profile) Mesa 26.1.2 (git-18b3910ac0)",
+  "glsl": "4.60"
+ },
+ "scene_scale": 0.7,
+ "ms": {
+  "plain": {
+   "whole frame": 35.68,
+   "post only": 0.74,
+   "plasma_field": 4.72,
+   "smoke": 6.27,
+   "formations": 8.13,
+   "instruments": 7.96,
+   "filaments": 13.11,
+   "core": 4.34
+  },
+  "calm": {
+   "whole frame": 34.44,
+   "post only": 0.64,
+   "plasma_field": 5.47,
+   "smoke": 7.55,
+   "formations": 9.03,
+   "instruments": 9.49,
+   "filaments": 6.2,
+   "core": 5.05
+  },
+  "explosive": {
+   "whole frame": 43.31,
+   "post only": 1.37,
+   "plasma_field": 6.29,
+   "smoke": 13.74,
+   "formations": 9.93,
+   "instruments": 10.0,
+   "filaments": 27.22,
+   "core": 5.28
+  },
+  "scale 1": {
+   "plain": 50.12,
+   "calm": 46.98,
+   "explosive": 84.09
+  },
+  "scale 0.7": {
+   "plain": 26.6,
+   "calm": 25.1,
+   "explosive": 43.26
+  },
+  "scale 0.5": {
+   "plain": 16.99,
+   "calm": 19.12,
+   "explosive": 25.47
+  }
+ }
+}
