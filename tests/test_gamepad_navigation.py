@@ -108,6 +108,20 @@ def focus(app):
     return app.focusWidget()
 
 
+def press_key(app, key):
+    """A key from the keyboard, as the system delivers it: to the window in front."""
+    QTest.keyClick(QApplication.focusWindow() or QApplication.activeWindow().windowHandle(), key)
+    app.processEvents()
+
+
+def click(app, widget, at=None):
+    """A mouse click on ``widget``, as the system delivers it: to its window, at its place."""
+    window = QWidget.window(widget)
+    at = at or widget.rect().center()
+    QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, pos=widget.mapTo(window, at))
+    app.processEvents()
+
+
 def finish_slide(main, app):
     main.slide.setCurrentTime(main.slide.duration())
     app.processEvents()
@@ -173,6 +187,17 @@ def reachable(app, navigator, window, start, only_sideways=()):
 
 def all_controls(window):
     return {widget for widget in window.findChildren(QWidget) if navigation.navigable(widget, window)}
+
+
+def highlighted(widget):
+    """How much of ``widget`` is drawn in the highlight colour (#22d3ee), in sampled pixels."""
+    image = widget.grab().toImage()
+    return sum(
+        1
+        for y in range(0, image.height(), 2)
+        for x in range(0, image.width(), 4)
+        if image.pixelColor(x, y).red() < 90 and image.pixelColor(x, y).green() > 180 and image.pixelColor(x, y).blue() > 200
+    )
 
 
 def label(widget):
@@ -299,6 +324,7 @@ def test_the_focus_never_lands_on_something_hidden_disabled_or_out_of_sight(main
             assert top >= 0 and top + now.height() <= view.height()
             assert main.navigator.ring.isVisible() and not main.navigator.ring.visibleRegion().isEmpty()
     assert drawer.debug_audio in seen and area.verticalScrollBar().value() == area.verticalScrollBar().maximum()
+    assert area.horizontalScrollBar().value() == 0  # never pushed sideways: it has no sideways scroll bar
     # A collapsed fold's controls are not there to be landed on; opened, they are.
     assert not any(drawer.radiant_body.isAncestorOf(widget) for widget in seen)
 
@@ -362,8 +388,12 @@ def test_a_drop_down_opens_is_walked_chosen_from_and_backed_out_of(main, app):
     main.deck.tap("a")
     popup = QApplication.activePopupWidget()
     assert popup is not None
+    rows = combo.view()
+    first = highlighted(rows)
+    assert first > 100  # the row it is on stands out
     main.deck.tap("down" if start == 0 else "up")
     assert combo.currentIndex() == start  # only highlighted so far
+    assert highlighted(rows) > 100 and rows.currentIndex().row() != start
     main.deck.tap("a")
     assert QApplication.activePopupWidget() is None and combo.currentIndex() != start
     assert focus(app) is combo and main.view.canvas.mode == combo.currentData()
@@ -413,6 +443,10 @@ def test_the_right_stick_and_the_triggers_scroll_and_the_focus_stays_in_sight(ma
     main.deck.send(lt=1.0)
     main.deck.send()
     assert bar.value() <= place + 60
+    main.deck.send(rx=1.0)  # sideways: Settings does not scroll that way
+    main.deck.wait(0.3)
+    main.deck.send()
+    assert main.drawer.scroll.horizontalScrollBar().value() == 0
     # A stick at rest a little off centre scrolls nothing.
     place = bar.value()
     main.deck.send(rx=0.1, ry=0.15)
@@ -452,6 +486,7 @@ def test_a_menu_is_opened_walked_and_closed_without_the_window_behind_moving(mai
         seen["menu"] = menu is drawer.lanes.menu()
         main.deck.tap("down")
         seen["first"] = menu.activeAction()
+        seen["stands out"] = highlighted(menu) > 100
         main.deck.tap("down")
         seen["second"] = menu.activeAction()
         seen["focus"] = focus(app)
@@ -461,6 +496,7 @@ def test_a_menu_is_opened_walked_and_closed_without_the_window_behind_moving(mai
 
     during(app, lambda: main.deck.tap("a"), inside)
     assert seen["menu"] and seen["first"] is not None and seen["second"] is not seen["first"]
+    assert seen["stands out"]
     assert seen["second"].isChecked() is not seen["was"]
     assert main.drawer_open and focus(app) is drawer.lanes
 
@@ -761,38 +797,52 @@ def test_everything_works_while_capture_runs_and_only_the_stop_button_stops_it(m
 
 def test_the_keyboard_still_does_what_it_did_and_arrows_on_buttons_follow_the_layout(main, app):
     main.toggle.setFocus()
-    QTest.keyClick(main.toggle, Qt.Key.Key_Tab)
+    press_key(app, Qt.Key.Key_Tab)
     assert focus(app) is main.settings_button  # Tab: the next control, as ever
-    QTest.keyClick(focus(app), Qt.Key.Key_Backtab)
+    press_key(app, Qt.Key.Key_Backtab)
     assert focus(app) is main.toggle
-    QTest.keyClick(main.toggle, Qt.Key.Key_Left)
+    press_key(app, Qt.Key.Key_Left)
     assert focus(app) is main.character_button
-    QTest.keyClick(focus(app), Qt.Key.Key_Space)
+    press_key(app, Qt.Key.Key_Left)
+    press_key(app, Qt.Key.Key_Left)
+    assert focus(app) is main.section_buttons["notes"]  # across a gap in the bar: by where it is
+    press_key(app, Qt.Key.Key_Down)
+    assert focus(app) is main.section_buttons["notes"]  # nothing below: it stays
+    main.character_button.setFocus()
+    press_key(app, Qt.Key.Key_Space)
     assert main.monitor.isVisible()
     main.monitor.close()
     main.activateWindow()
+    app.processEvents()
     main.settings_button.setFocus()
-    QTest.keyClick(main.settings_button, Qt.Key.Key_Return)
+    press_key(app, Qt.Key.Key_Return)  # Enter presses a button, as Space does
     finish_slide(main, app)
     assert main.drawer_open
-    # In Settings: a slider and a drop-down keep their own arrow keys.
+    # In Settings: a slider, a drop-down and a text field keep their own arrow keys.
     slider = main.drawer.smoothing
     slider.setFocus()
     value = slider.value()
-    QTest.keyClick(slider, Qt.Key.Key_Right)
+    press_key(app, Qt.Key.Key_Right)
     assert slider.value() == value + slider.singleStep() and focus(app) is slider
     combo = main.drawer.mode
     combo.setFocus()
     index = combo.currentIndex()
-    QTest.keyClick(combo, Qt.Key.Key_Down if index == 0 else Qt.Key.Key_Up)
+    press_key(app, Qt.Key.Key_Down if index == 0 else Qt.Key.Key_Up)
     assert combo.currentIndex() != index and focus(app) is combo
     field = main.drawer.band_edges
     field.setFocus()
     field.selectAll()
     QTest.keyClicks(field, "20, 4000")
-    QTest.keyClick(field, Qt.Key.Key_Left)
+    press_key(app, Qt.Key.Key_Left)
     assert field.text() == "20, 4000" and focus(app) is field and field.cursorPosition() == 7
-    QTest.keyClick(main, Qt.Key.Key_Escape)
+    press_key(app, Qt.Key.Key_Return)
+    assert focus(app) is field and main.drawer_open  # Enter in a field presses nothing
+    box = main.drawer.show_beats
+    box.setFocus()
+    was = box.isChecked()
+    press_key(app, Qt.Key.Key_Space)
+    assert box.isChecked() is not was
+    press_key(app, Qt.Key.Key_Escape)
     finish_slide(main, app)
     assert not main.drawer_open
 
@@ -800,13 +850,14 @@ def test_the_keyboard_still_does_what_it_did_and_arrows_on_buttons_follow_the_la
 def test_the_mouse_still_works_and_using_it_takes_the_ring_away(main, app):
     assert main.navigator.ring.isVisible()
     chip = next(iter(main.chips.values()))
-    QTest.mouseClick(chip, Qt.MouseButton.LeftButton)
+    click(app, chip)
     assert not chip.isChecked() and not main.navigator.showing and not main.navigator.ring.isVisible()
-    QTest.mouseClick(main.settings_button, Qt.MouseButton.LeftButton)
+    click(app, main.settings_button)
     finish_slide(main, app)
     assert main.drawer_open
-    QTest.mouseClick(main.drawer.show_beats, Qt.MouseButton.LeftButton, pos=QPoint(8, 8))
-    assert not main.navigator.ring.isVisible()
+    was = main.drawer.show_beats.isChecked()
+    click(app, main.drawer.show_beats, QPoint(8, 8))
+    assert main.drawer.show_beats.isChecked() is not was and not main.navigator.ring.isVisible()
     main.deck.tap("down")  # the controller again: the ring is back, on what has the focus
     assert main.navigator.ring.isVisible() and main.navigator.ring.target is focus(app)
 

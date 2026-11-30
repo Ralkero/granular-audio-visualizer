@@ -366,13 +366,18 @@ class FakeSdl:
         self.devices, self.handles, self.hints, self.updates, self.closed = [], {}, {}, 0, []
         self.next_handle = 100
         self.init_result = 0
+        self.pending, self.seen, self.silent, self.calls = 0, None, False, 0
 
     def __getattr__(self, name):
         try:
             call = getattr(self, "_" + name)
         except AttributeError:
             raise AttributeError(name) from None
-        function = Function(call)
+        def counted(*arguments):
+            self.calls += 1
+            return call(*arguments)
+
+        function = Function(counted)
         setattr(self, name, function)
         return function
 
@@ -386,16 +391,22 @@ class FakeSdl:
     def _SDL_GetError(self):
         return b"no joystick subsystem here"
 
-    def _SDL_GameControllerEventState(self, _state):
-        return 0
-
-    _SDL_JoystickEventState = _SDL_GameControllerEventState
+    def _SDL_PeepEvents(self, _events, most, action, low, high):
+        assert (action, low, high) == (2, 0, 0xFFFF)
+        taken = min(most, self.pending)
+        self.pending -= taken
+        return taken
 
     def _SDL_QuitSubSystem(self, _flags):
         self.quit = True
 
     def _SDL_GameControllerUpdate(self):
+        # As SDL does: looking at the devices puts an event in the queue for what changed.
         self.updates += 1
+        now = repr(self.devices)
+        if now != self.seen and not self.silent:
+            self.pending += 1
+        self.seen = now
 
     def _SDL_NumJoysticks(self):
         return len(self.devices)
@@ -503,3 +514,54 @@ def test_closing_gives_the_controller_back_and_it_can_be_started_again():
     pads.close()
     assert sdl.handles == {} and sdl.quit and not pads.started
     assert pads.poll().name == "Pad"  # switched on again in Settings
+
+
+def test_a_read_is_two_calls_while_nothing_happens_and_asks_for_everything_when_something_does():
+    from gmv.gamepad import sdl as module
+
+    sdl = FakeSdl()
+    device = {"name": "Pad"}
+    sdl.devices.append(device)
+    pads = SdlPads(sdl)
+    pads.poll()
+    asked, before = pads.asked, sdl.calls
+    for _ in range(module.CHECK_EVERY - 2):
+        assert pads.poll().buttons == frozenset()
+    assert pads.asked == asked and sdl.calls - before == 2 * (module.CHECK_EVERY - 2)  # look, take events
+    device["down"] = {"a"}
+    assert pads.poll().buttons == {"a"} and pads.asked == asked + 1  # at once, at that read
+    device["axes"] = {"ry": 32767}
+    assert pads.poll().ry == 1.0
+    for _ in range(module.CHECK_EVERY * 3):  # and it is checked now and then all the same
+        pads.poll()
+    assert asked + 2 < pads.asked <= asked + 2 + 4 and pads.by_events
+
+
+def test_a_long_burst_of_events_is_taken_whole():
+    from gmv.gamepad import sdl as module
+
+    sdl = FakeSdl()
+    sdl.devices.append({"name": "Pad"})
+    pads = SdlPads(sdl)
+    pads.poll()
+    sdl.pending = module.EVENTS_AT_ONCE * 2 + 5
+    pads.poll()
+    assert sdl.pending == 0
+
+
+def test_if_events_fail_to_announce_a_change_every_read_asks_from_then_on():
+    from gmv.gamepad import sdl as module
+
+    sdl = FakeSdl()
+    device = {"name": "Pad"}
+    sdl.devices.append(device)
+    pads = SdlPads(sdl)
+    pads.poll()
+    sdl.silent = True  # a library whose queue says nothing
+    device["down"] = {"b"}
+    states = [pads.poll() for _ in range(module.CHECK_EVERY)]
+    assert states[-1].buttons == {"b"} and not pads.by_events  # found at the check, and noted
+    device["down"] = set()
+    assert pads.poll().buttons == frozenset()  # from now on: at the very next read
+    sdl.devices.clear()
+    assert pads.poll() is None  # and a controller that leaves is noticed at once too

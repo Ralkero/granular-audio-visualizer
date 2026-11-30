@@ -96,10 +96,8 @@ QPushButton#apply { border-color: #f5c451; color: #f5c451; }
 QToolButton::menu-indicator { image: none; }
 QComboBox QAbstractItemView, QMenu {
     color: #e8ebf4; background: #161a26; border: 1px solid #262b3a;
-    selection-background-color: #262b3a;
+    selection-background-color: #22d3ee; selection-color: #05060a;
 }
-QComboBox QAbstractItemView::item:selected, QMenu::item:selected {
-    color: #05060a; background: #22d3ee; }
 QLabel#pad { color: #22d3ee; }
 QSlider::groove:horizontal { height: 4px; background: #262b3a; border-radius: 2px; }
 QSlider::handle:horizontal { width: 12px; margin: -5px 0; border-radius: 6px;
@@ -109,7 +107,13 @@ QSlider::handle:horizontal { width: 12px; margin: -5px 0; border-radius: 6px;
 
 class Combo(QComboBox):
     """Drop-down with its arrow drawn inside the box. The style sheet's border and padding
-    leave the platform arrow cut off at the right edge, so it is switched off there."""
+    leave the platform arrow cut off at the right edge, so it is switched off there. The
+    row of its list that the keyboard or a gamepad is on is highlighted
+    (``gamepad.navigation.plain_rows``)."""
+
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        gamepad.navigation.plain_rows(self)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -1167,7 +1171,7 @@ class MainWindow(QWidget):
         first.setFocus(Qt.FocusReason.TabFocusReason)
         # The heading at the top of what shows, with the control under it.
         drawer.scroll.verticalScrollBar().setValue(max(0, heading.mapTo(body, QPoint(0, 0)).y() - 4))
-        drawer.scroll.ensureWidgetVisible(first, 24, 24)
+        gamepad.navigation.bring_into_view(drawer.scroll, first)
         return True
 
     def build_top_bar(self):

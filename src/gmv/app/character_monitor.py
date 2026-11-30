@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBox
 
 from ..character.live import HISTORY_S, LOW_CONFIDENCE
 from ..character.profile import DIMENSION_NAMES, DIMENSIONS
+from ..gamepad.navigation import plain_rows
 
 REFRESH_MS = 250
 WINDOW_TITLES = {
@@ -252,6 +253,7 @@ class CharacterMonitor(QWidget):
         self.status = QLabel(objectName="value")
         head.addWidget(self.status, 1)
         self.window_choice = QComboBox()
+        plain_rows(self.window_choice)  # the row the keyboard or a gamepad is on is highlighted
         for key, text in WINDOW_TITLES.items():
             self.window_choice.addItem(text, key)
         self.window_choice.setToolTip(

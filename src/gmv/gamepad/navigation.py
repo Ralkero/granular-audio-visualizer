@@ -24,12 +24,18 @@ ever gets it.
 It shows from the first controller or keyboard-navigation input and goes when the mouse is
 used, so a mouse user sees what they always saw.
 
+**Cost.** Nothing here runs per frame. The navigator hears the key and mouse presses of the
+application's windows and Qt's notices that the focus or the window in front changed; it
+is not asked about painting or timers.
+
 Windows can take part by having any of ``gamepad_back()``, ``gamepad_menu()`` and
 ``gamepad_section(step)``; each returns True when it has dealt with the action.
 """
 
 import os
+from time import perf_counter
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QProcess, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -47,6 +53,7 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QScrollArea,
     QScrollBar,
+    QStyledItemDelegate,
     QTabBar,
     QTextEdit,
     QToolButton,
@@ -121,6 +128,24 @@ def scroll_area_of(widget):
     return None
 
 
+def bring_into_view(area, widget, above=24, below=56):
+    """Scroll ``area`` so that ``widget`` shows, with a little of what is above and below
+    it. Only in the directions ``area`` lets its user scroll: a list of settings that has
+    no sideways scroll bar is not pushed sideways because a row is a little too wide."""
+    view = area.viewport()
+    at = QRect(widget.mapTo(view, QPoint(0, 0)), widget.size())
+    for bar, low, high, span in (
+        (area.verticalScrollBar(), at.top() - above, at.bottom() + below, view.height()),
+        (area.horizontalScrollBar(), at.left() - above, at.right() + above, view.width()),
+    ):
+        if bar is area.horizontalScrollBar() and area.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
+            continue
+        if low < 0 or high - low > span:
+            bar.setValue(bar.value() + low)
+        elif high > span:
+            bar.setValue(bar.value() + high - span)
+
+
 def in_view(widget):
     """Is any of ``widget`` showing (not scrolled or clipped out of sight)?"""
     return not widget.visibleRegion().isEmpty()
@@ -130,12 +155,33 @@ def place(widget, window):
     return QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
 
 
+FOCUSABLE_FOR_S = 1.0  # how long a window's list of focusable widgets is kept
+_focusable = {}  # window -> (when listed, its widgets that take the focus at all)
+
+
+def focusable(window):
+    """The widgets of ``window`` that can take the focus at all, whatever their state now.
+    Listing every widget of a window takes a few milliseconds, which is too long to do at
+    every step of a held direction, so the list is kept for a second; what is hidden,
+    disabled or deleted in the meantime is found out when it is used."""
+    now = perf_counter()
+    listed = _focusable.get(window)
+    # Listed again when the list is old, and at once when something on it has been deleted:
+    # a part of the window was rebuilt, and what replaced it is not on the list.
+    if listed is None or now - listed[0] > FOCUSABLE_FOR_S or not all(map(shiboken6.isValid, listed[1])):
+        for known in [known for known in _focusable if not shiboken6.isValid(known)]:
+            del _focusable[known]
+        widgets = [widget for widget in window.findChildren(QWidget) if widget.focusPolicy() & Qt.FocusPolicy.TabFocus]
+        listed = _focusable[window] = (now, widgets)
+    return listed[1]
+
+
 def candidates(window, current=None):
     """The controls of ``window`` navigation may go to from ``current``: every navigable one
     that is in view, and those scrolled out of sight in the scroll area ``current`` is in."""
     area = scroll_area_of(current) if current is not None else None
     found = []
-    for widget in window.findChildren(QWidget):
+    for widget in focusable(window):
         if widget is current or not navigable(widget, window):
             continue
         if in_view(widget) or (area is not None and scroll_area_of(widget) is area):
@@ -182,6 +228,16 @@ def pick(origin, direction, places):
     # over, and might then be reachable from nowhere: it comes first.
     between = [entry for entry in aside_of if entry[2] <= best[1]]
     return min(between, key=lambda entry: (entry[1], entry[0]))[3] if between else best[3]
+
+
+def plain_rows(combo):
+    """Have ``combo`` draw the rows of its list the ordinary way. A drop-down's own way of
+    drawing them takes no notice of a style sheet's selection colours, and under this
+    application's style sheet that leaves the row the keyboard or a controller is on looking
+    like every other: nothing shows where you are. Rows drawn the ordinary way are
+    highlighted."""
+    if type(combo.itemDelegate()) is not QStyledItemDelegate:
+        combo.setItemDelegate(QStyledItemDelegate(combo))
 
 
 def send_key(target, key):
@@ -295,7 +351,8 @@ class Navigator(QObject):
         self.recent = []  # the windows the focus has been in, latest last
         self.adjusting = None  # the number being changed with the directions (A on a spin box)
         self.handled = 0
-        app.installEventFilter(self)
+        for window in app.allWindows():
+            self.watch(window)
         app.focusChanged.connect(self.focus_changed)
         app.focusWindowChanged.connect(self.front_changed)
         if manager is not None:
@@ -303,7 +360,8 @@ class Navigator(QObject):
 
     def close(self):
         """Stop taking part: for an application that goes on without this navigator."""
-        self.app.removeEventFilter(self)
+        for window in self.app.allWindows():
+            window.removeEventFilter(self)
         self.app.focusChanged.disconnect(self.focus_changed)
         self.app.focusWindowChanged.disconnect(self.front_changed)
         if self.manager is not None:
@@ -380,41 +438,41 @@ class Navigator(QObject):
 
     # -- events from Qt ----------------------------------------------------------------------------
 
-    def eventFilter(self, watched, event):
+    def watch(self, window):
+        """Listen to the key presses and mouse presses of ``window`` (a ``QWindow``). Only
+        those: this is the windows' own input, a few events a second at most, and not the
+        painting and timers of every widget in them, which a filter on the application
+        would be called for (measured: two frames a second of ninety on a Steam Deck)."""
+        if window is not None:
+            window.installEventFilter(self)  # installing it again changes nothing
+
+    def eventFilter(self, _watched, event):
         kind_of = event.type()
         if kind_of == QEvent.Type.MouseButtonPress:
             if self.showing:
                 self.conceal()
-        elif kind_of == QEvent.Type.KeyPress:
-            key = event.key()
+        elif kind_of == QEvent.Type.KeyPress and event.spontaneous():
+            key, focused = event.key(), QApplication.focusWidget()
             if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
                 self.reveal()
-            elif key in ARROW_KEYS and event.modifiers() == Qt.KeyboardModifier.NoModifier and event.spontaneous():
+            elif focused is None or self.popup() is not None:
+                pass
+            elif not isinstance(focused, QAbstractButton) or isinstance(focused, QRadioButton):
+                pass
+            elif key in ARROW_KEYS and event.modifiers() == Qt.KeyboardModifier.NoModifier:
                 # The arrow keys on a button or a tick box move the focus the way they point
                 # (Qt's own choice there goes by the order the controls were made in).
                 # Everywhere else they keep what they have always done.
-                if isinstance(watched, QAbstractButton) and not isinstance(watched, QRadioButton):
-                    if self.popup() is None and watched is QApplication.focusWidget():
-                        self.reveal()
-                        self.step_focus(top(watched), watched, ARROW_KEYS[key])
-                        return True
-            elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.spontaneous():
+                self.reveal()
+                self.step_focus(top(focused), focused, ARROW_KEYS[key])
+                return True
+            elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not isinstance(top(focused), QDialog):
                 # Enter presses the button that has the focus, as Space does. (In a dialog Qt
                 # does this itself; in a plain window it did nothing.)
-                if (
-                    isinstance(watched, QAbstractButton)
-                    and watched is QApplication.focusWidget()
-                    and event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
-                    and self.popup() is None
-                    and not isinstance(top(watched), QDialog)
-                ):
+                if event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
                     self.reveal()
-                    watched.click()
+                    focused.click()
                     return True
-        elif kind_of in (QEvent.Type.Show, QEvent.Type.WindowActivate):
-            if isinstance(watched, QWidget) and watched.isWindow() and not isinstance(watched, (QMenu, FocusRing)):
-                if watched.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog):
-                    QTimer.singleShot(0, lambda window=watched: self.settle(window))
         return False
 
     def settle(self, window):
@@ -440,14 +498,21 @@ class Navigator(QObject):
             return
         area = scroll_area_of(widget)
         if area is not None and not self.settled:
-            area.ensureWidgetVisible(widget, 24, 56)
+            bring_into_view(area, widget)
         self.ring.follow(widget if self.showing else None)
 
-    def front_changed(self, _window):
+    def front_changed(self, window):
         # A dialog opened or closed, a menu dropped: what is held now was meant for what was
         # in front before.
         if self.manager is not None:
             self.manager.hold()
+        if window is None:
+            return
+        self.watch(window)
+        for widget in QApplication.topLevelWidgets():
+            if widget.windowHandle() is window and widget.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog):
+                if not isinstance(widget, (QMenu, FocusRing)):  # a window or dialog: it needs a focus
+                    QTimer.singleShot(0, lambda widget=widget: self.settle(widget))
 
     # -- actions -----------------------------------------------------------------------------------
 
@@ -551,6 +616,7 @@ class Navigator(QObject):
             else:
                 current.click()
         elif sort == "combo":
+            plain_rows(current)
             current.showPopup()
         elif sort == "text":
             self.keyboard()
@@ -650,7 +716,10 @@ class Navigator(QObject):
         target = self.scroll_target(window) if window is not None else None
         if target is None:
             return
+        sideways = target.horizontalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         for index, (amount, bar) in enumerate(((x, target.horizontalScrollBar()), (y, target.verticalScrollBar()))):
+            if index == 0 and not sideways:
+                continue
             self.carry[index] += amount * SCROLL_SPEED * seconds
             whole = int(self.carry[index])
             if whole:

@@ -33,6 +33,8 @@ BUTTONS = ("a", "b", "x", "y", "back", "guide", "start", "left_stick", "right_st
 reports one: read with the rest and never acted on."""
 AXES = ("lx", "ly", "rx", "ry", "lt", "rt")  # SDL_GameControllerAxis, in SDL's order
 AXIS_MOST = 32767.0
+EVENT_BYTES, EVENTS_AT_ONCE, GET_EVENT = 56, 64, 2  # sizeof(SDL_Event) in SDL 2; SDL_GETEVENT
+CHECK_EVERY = 20  # reads between two that ask for the whole state whatever the events said
 
 
 @dataclass(frozen=True)
@@ -90,8 +92,17 @@ class SdlPads:
     or None while there is none; a controller that goes away is let go of at once and the
     next one that appears (the same one back, or the one Steam made in its place) is opened.
 
-    Everything is called from one thread (``reader.Reader``'s): SDL is started there, on the
+    Everything is called from one thread (``manager.Reader``'s): SDL is started there, on the
     first ``poll()``, and stopped there by ``close()``.
+
+    **Few calls into the library.** Asking for every button and axis is some twenty calls,
+    and each one hands Python's interpreter lock to this thread and back, which the thread
+    that draws pays for (measured on a Steam Deck with a renderer at its limit: two frames a
+    second of ninety, with the controller untouched). So a read normally makes two: let SDL
+    look at its devices, and take whatever events that produced off its queue. Only when
+    there were any is the whole state asked for. Events are used as that hint and nothing
+    more; every ``CHECK_EVERY`` reads the state is asked for anyway, and if that ever finds
+    a change no event announced, events are not trusted again and every read asks.
     """
 
     def __init__(self, library=None):
@@ -100,6 +111,10 @@ class SdlPads:
         self.name = ""
         self.started = False
         self.opened = 0  # controllers opened so far: for diagnostics and tests
+        self.state = None  # the open controller's state as last asked for
+        self.by_events = True  # ask for the state only when SDL had events (see the class's text)
+        self.reads = self.asked = 0  # reads, and how many of them asked for the whole state
+        self.events = (ctypes.c_uint8 * (EVENT_BYTES * EVENTS_AT_ONCE))()
 
     @property
     def available(self):
@@ -127,9 +142,7 @@ class SdlPads:
             self.problem = (sdl.SDL_GetError() or b"").decode(errors="replace") or "SDL could not start"
             self.sdl = None
             return
-        # State is read by asking, never from SDL's queue: nothing is put in it.
-        sdl.SDL_GameControllerEventState(0)
-        sdl.SDL_JoystickEventState(0)
+        sdl.SDL_PeepEvents.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
         self.started = True
 
     def find(self):
@@ -147,7 +160,27 @@ class SdlPads:
     def release(self):
         if self.pad is not None:
             self.sdl.SDL_GameControllerClose(self.pad)
-        self.pad, self.name = None, ""
+        self.pad, self.name, self.state = None, "", None
+
+    def ask(self):
+        """The open controller's whole state, from the library."""
+        sdl, pad = self.sdl, self.pad
+        self.asked += 1
+        buttons = frozenset(name for index, name in enumerate(BUTTONS) if sdl.SDL_GameControllerGetButton(pad, index))
+        axes = [max(-1.0, sdl.SDL_GameControllerGetAxis(pad, index) / AXIS_MOST) for index in range(len(AXES))]
+        return PadState(self.name, buttons, *axes)
+
+    def take_events(self):
+        """Empty SDL's queue. True if there was anything in it (or it cannot be told)."""
+        any_events = False
+        while True:
+            taken = self.sdl.SDL_PeepEvents(self.events, EVENTS_AT_ONCE, GET_EVENT, 0, 0xFFFF)
+            if taken < 0:
+                self.by_events = False  # no queue to go by: ask every time
+                return True
+            any_events = any_events or taken > 0
+            if taken < EVENTS_AT_ONCE:
+                return any_events
 
     def poll(self):
         if self.sdl is None:
@@ -157,17 +190,23 @@ class SdlPads:
             if self.sdl is None:
                 return None
         sdl = self.sdl
+        self.reads += 1
         sdl.SDL_GameControllerUpdate()  # also where SDL notices controllers coming and going
-        if self.pad is not None and not sdl.SDL_GameControllerGetAttached(self.pad):
+        happened = self.take_events()
+        check = not self.by_events or self.reads % CHECK_EVERY == 0
+        if self.pad is not None and (happened or check) and not sdl.SDL_GameControllerGetAttached(self.pad):
             self.release()
         if self.pad is None:
             self.find()
             if self.pad is None:
                 return None
-        pad = self.pad
-        buttons = frozenset(name for index, name in enumerate(BUTTONS) if sdl.SDL_GameControllerGetButton(pad, index))
-        axes = [max(-1.0, sdl.SDL_GameControllerGetAxis(pad, index) / AXIS_MOST) for index in range(len(AXES))]
-        return PadState(self.name, buttons, *axes)
+            self.state = self.ask()
+        elif happened or check:
+            state = self.ask()
+            if state != self.state and not happened:
+                self.by_events = False  # it changed and no event said so
+            self.state = state
+        return self.state
 
     def close(self):
         if self.sdl is not None and self.started:
