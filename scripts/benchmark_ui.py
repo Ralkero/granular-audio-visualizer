@@ -136,6 +136,7 @@ def main():
             "character": args.character,
             "fullscreen": args.fullscreen,
             "platform": app.platformName(),
+            "frame_rate": window.frame_rate_report() if hasattr(window, "frame_rate_report") else None,
             "renderer": window.renderer_report(),
             "card_ms": {
                 name: {
