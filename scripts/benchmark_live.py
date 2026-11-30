@@ -11,14 +11,20 @@ way: no session log, no audio. Reports the window's frame pacing and paint times
 analysis worker's own figures (analysis time per frame, capture blocks dropped, the capture
 queue's high-water mark, the estimated time from capture to publication), messages dropped
 anywhere on the way, and each process's CPU and memory. Prints one JSON object.
+
+``--every SECONDS`` adds a sample at that interval (frames a second and late frames since
+the last one, both processes' memory, the device's temperatures, power and fan) and prints
+each as a line of progress: for a long run, to see whether anything grows or drifts.
 """
 
 import argparse
 import json
+import statistics
 import sys
 import time
 
 import psutil
+from benchmark_deck import Device
 from PySide6.QtCore import Qt, QTimer
 
 from gmv import sources
@@ -44,6 +50,7 @@ def main():
     parser.add_argument("--screen", default="")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--label", default="")
+    parser.add_argument("--every", type=float, default=0, help="seconds between samples; 0: none")
     args = parser.parse_args()
     if bool(args.file) == args.live:
         parser.error("give either --file PATH or --live")
@@ -72,13 +79,47 @@ def main():
     window.showFullScreen() if args.fullscreen else window.show()
     engine.start()
     gui = psutil.Process()
-    warm = {}
+    warm, samples, device = {}, [], Device()
+    sampler = QTimer()
+
+    def sample():
+        clock, painted = time.perf_counter(), window.canvas.painted
+        frames = painted - warm["last painted"]
+        recent = list(window.canvas.perf.series["frame interval"].values)[-frames:] if frames else []
+        works = list(window.canvas.perf.series["frame work"].values)[-frames:] if frames and "frame work" in window.canvas.perf.series else []
+        card = window.renderer_report() or {}
+        found = {
+            "at_s": round(clock - warm["at"]),
+            "frames_per_second": round(frames / (clock - warm["last at"]), 1),
+            "frames_over_33_ms": sum(1 for value in recent if value > 33.0),
+            "longest_frame_interval_ms": round(max(recent), 1) if recent else None,
+            "frame_rate": round(1.0 / window.frame_s, 1),
+            "frame_work_ms_median": round(statistics.median(works), 1) if works else None,
+            "card_ms": round(card["gpu_ms"], 1) if card.get("gpu_ms") else None,
+            "window_memory_mib": round(gui.memory_info().rss / 2**20, 1),
+            "analysis_memory_mib": None,
+            "dropped_blocks": dict(engine.metrics()).get("dropped_blocks"),
+            "messages_dropped": (window.subscription.dropped if window.subscription else 0) + engine.forwarder_dropped,
+        }
+        try:
+            found["analysis_memory_mib"] = round(warm["worker"].memory_info().rss / 2**20, 1)
+        except (psutil.Error, AttributeError):
+            pass
+        state = device.sample()
+        found.update({key: round(state[key], 1) for key in ("gpu_temp_c", "cpu_temp_c", "soc_power_w", "fan_rpm", "gpu_busy_percent", "gpu_clock_mhz", "cpu_clock_mhz") if state.get(key) is not None})
+        warm["last at"], warm["last painted"] = clock, painted
+        samples.append(found)
+        print("  ".join(f"{key} {value}" for key, value in found.items()), file=sys.stderr, flush=True)
 
     def settle():
-        window.canvas.perf.size = 30000
+        window.canvas.perf.size = 120000
         window.canvas.perf.clear()
         gui.cpu_percent()
         warm["at"], warm["painted"] = time.perf_counter(), window.canvas.painted
+        warm["last at"], warm["last painted"] = warm["at"], warm["painted"]
+        if args.every:
+            sampler.timeout.connect(sample)
+            sampler.start(int(args.every * 1000))
         try:
             warm["worker"] = psutil.Process(engine.process_id)
             warm["worker"].cpu_percent()
@@ -86,6 +127,7 @@ def main():
             warm["worker"] = None
 
     def finish():
+        sampler.stop()
         elapsed = time.perf_counter() - warm["at"]
         perf, metrics = window.canvas.perf.stats(), dict(engine.metrics())
         worker = warm.get("worker")
@@ -119,6 +161,8 @@ def main():
             "window_process_memory_mib": round(gui.memory_info().rss / 2**20),
             "analysis_process_cpu_percent_of_one_core": worker_cpu,
             "analysis_process_memory_mib": worker_rss,
+            "conditions": device.conditions(),
+            "samples": samples,
         }
         window.close()
         engine.stop()

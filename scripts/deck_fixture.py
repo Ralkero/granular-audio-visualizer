@@ -75,9 +75,12 @@ def main():
     wav = folder / "deck_band.wav"
     soundfile.write(wav, band(), synth.RATE, subtype="FLOAT")
     before = set(sessions.iterdir())
-    print(f"analysing {wav} ...", file=sys.stderr, flush=True)
+    # At playing speed: a replay gives the messages back as far apart as they were published,
+    # so a session analysed as fast as the machine can would replay its 52 seconds in five
+    # and leave the benchmark looking at an idle picture.
+    print(f"analysing {wav} at playing speed (about a minute) ...", file=sys.stderr, flush=True)
     done = subprocess.run(
-        [sys.executable, "-m", "gmv.cli", "file", str(wav), "--sessions", str(sessions)],
+        [sys.executable, "-m", "gmv.cli", "file", str(wav), "--realtime", "--sessions", str(sessions)],
         capture_output=True, text=True,
     )  # fmt: skip
     made = sorted(set(sessions.iterdir()) - before)
