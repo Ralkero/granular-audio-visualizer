@@ -101,13 +101,13 @@ def kind(widget):
     return "other"
 
 
-def navigable(widget, window):
-    """Can ``widget`` have the focus by navigation, in ``window``?"""
+def a_control(widget, window):
+    """Is ``widget`` the kind of thing navigation goes to, in ``window``? What does not
+    change while it lives: a widget of that window which takes the focus by Tab and is
+    something to operate."""
     if widget is window or top(widget) is not window:
         return False
     if not (widget.focusPolicy() & Qt.FocusPolicy.TabFocus):
-        return False
-    if not widget.isEnabled() or not widget.isVisibleTo(window) or widget.width() < 2 or widget.height() < 2:
         return False
     if isinstance(widget, (QScrollBar, FocusRing)) or widget.metaObject().className() in POINTER_ONLY:
         return False
@@ -116,6 +116,16 @@ def navigable(widget, window):
         return False  # the text field inside a spin box or an editable drop-down: part of it
     # A scroll area as such is nothing to operate: its contents are. Lists and text are.
     return not (isinstance(widget, QAbstractScrollArea) and kind(widget) == "other")
+
+
+def usable_now(widget, window):
+    """Can ``widget`` be used at this moment: enabled, shown, and of some size?"""
+    return widget.isEnabled() and widget.isVisibleTo(window) and widget.width() >= 2 and widget.height() >= 2
+
+
+def navigable(widget, window):
+    """Can ``widget`` have the focus by navigation, in ``window``?"""
+    return a_control(widget, window) and usable_now(widget, window)
 
 
 def scroll_area_of(widget):
@@ -155,23 +165,23 @@ def place(widget, window):
     return QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
 
 
-FOCUSABLE_FOR_S = 1.0  # how long a window's list of focusable widgets is kept
-_focusable = {}  # window -> (when listed, its widgets that take the focus at all)
+CONTROLS_FOR_S = 5.0  # how long a window's list of controls is kept
+_focusable = {}  # window -> (when listed, its controls)
 
 
 def focusable(window):
-    """The widgets of ``window`` that can take the focus at all, whatever their state now.
-    Listing every widget of a window takes a few milliseconds, which is too long to do at
-    every step of a held direction, so the list is kept for a second; what is hidden,
-    disabled or deleted in the meantime is found out when it is used."""
+    """The controls of ``window`` (``a_control``), whatever their state at the moment.
+    Listing every widget of a window takes milliseconds, which is too long to do at every
+    step of a held direction, so the list is kept for a few seconds; whether each is shown
+    and enabled is asked when it is used."""
     now = perf_counter()
     listed = _focusable.get(window)
     # Listed again when the list is old, and at once when something on it has been deleted:
     # a part of the window was rebuilt, and what replaced it is not on the list.
-    if listed is None or now - listed[0] > FOCUSABLE_FOR_S or not all(map(shiboken6.isValid, listed[1])):
+    if listed is None or now - listed[0] > CONTROLS_FOR_S or not all(map(shiboken6.isValid, listed[1])):
         for known in [known for known in _focusable if not shiboken6.isValid(known)]:
             del _focusable[known]
-        widgets = [widget for widget in window.findChildren(QWidget) if widget.focusPolicy() & Qt.FocusPolicy.TabFocus]
+        widgets = [widget for widget in window.findChildren(QWidget) if a_control(widget, window)]
         listed = _focusable[window] = (now, widgets)
     return listed[1]
 
@@ -182,7 +192,7 @@ def candidates(window, current=None):
     area = scroll_area_of(current) if current is not None else None
     found = []
     for widget in focusable(window):
-        if widget is current or not navigable(widget, window):
+        if widget is current or not usable_now(widget, window):
             continue
         if in_view(widget) or (area is not None and scroll_area_of(widget) is area):
             found.append(widget)
