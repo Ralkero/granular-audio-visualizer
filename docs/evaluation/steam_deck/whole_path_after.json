@@ -1,0 +1,414 @@
+{
+ "radiant": {
+  "source": "file at playing speed",
+  "measured_seconds": 45.0,
+  "window": "1280x800",
+  "screen": "1280x800 at 90 Hz",
+  "mode": "radial",
+  "theme": "radiant",
+  "character": false,
+  "frame_rate": {
+   "frames_per_second": 45.0,
+   "choice": "automatic",
+   "display_choice": 90.0,
+   "stepped_down": 1,
+   "steps_down": 1,
+   "steps_up": 0
+  },
+  "frames_per_second": 41.4,
+  "timings_ms": {
+   "consume": {
+    "samples": 1865,
+    "p50": 0.3,
+    "p95": 0.42,
+    "p99": 0.51,
+    "max": 0.91
+   },
+   "frame interval": {
+    "samples": 1864,
+    "p50": 23.84,
+    "p95": 27.68,
+    "p99": 31.56,
+    "max": 41.31
+   },
+   "frame work": {
+    "samples": 1865,
+    "p50": 23.72,
+    "p95": 27.82,
+    "p99": 31.89,
+    "max": 41.77
+   },
+   "paint": {
+    "samples": 1864,
+    "p50": 2.99,
+    "p95": 4.0,
+    "p99": 4.86,
+    "max": 9.0
+   },
+   "tick": {
+    "samples": 1865,
+    "p50": 0.79,
+    "p95": 2.34,
+    "p99": 2.98,
+    "max": 4.83
+   }
+  },
+  "backlog_messages": {
+   "samples": 1865,
+   "p50": 1.0,
+   "p95": 4.0,
+   "p99": 4.0,
+   "max": 5.0
+  },
+  "analysis": {
+   "frames": 2474,
+   "events": 434,
+   "dropped_blocks": 0,
+   "dropped_audio_frames": 0,
+   "queue_high_water": 2,
+   "discontinuities": 0,
+   "dsp_ms": {
+    "samples": 2474,
+    "p50": 2.2485829977085814,
+    "p95": 3.2607042008748977,
+    "max": 9.683823001978453
+   },
+   "instrument_analysis_ms": null,
+   "queue_ms": {
+    "samples": 2474,
+    "p50": 0.22478199934994336,
+    "p95": 0.4217883479213924,
+    "max": 7.93694499952835
+   },
+   "estimated_capture_center_to_publish_ms": {
+    "samples": 2474,
+    "p50": 29.6719814328535,
+    "p95": 30.868508630352153,
+    "max": 38.56443114689319
+   },
+   "logger_dropped_messages": 0,
+   "native_dropped_packets": 0
+  },
+  "messages_dropped_by_window": null,
+  "messages_dropped_by_forwarder": 0,
+  "window_process_cpu_percent_of_one_core": 49,
+  "window_process_memory_mib": 328,
+  "analysis_process_cpu_percent_of_one_core": 23,
+  "analysis_process_memory_mib": 187,
+  "renderer": {
+   "backend": "gpu",
+   "gpu_ms": 11.17452,
+   "buffers_mib": 13.9,
+   "scene_scale": 0.7
+  }
+ },
+ "radiant_character": {
+  "source": "file at playing speed",
+  "measured_seconds": 45.0,
+  "window": "1280x800",
+  "screen": "1280x800 at 90 Hz",
+  "mode": "radial",
+  "theme": "radiant",
+  "character": true,
+  "frame_rate": {
+   "frames_per_second": 30.0,
+   "choice": "automatic",
+   "display_choice": 90.0,
+   "stepped_down": 2,
+   "steps_down": 2,
+   "steps_up": 0
+  },
+  "frames_per_second": 34.8,
+  "timings_ms": {
+   "consume": {
+    "samples": 1566,
+    "p50": 0.31,
+    "p95": 0.42,
+    "p99": 0.47,
+    "max": 0.59
+   },
+   "frame interval": {
+    "samples": 1567,
+    "p50": 27.7,
+    "p95": 34.65,
+    "p99": 35.54,
+    "max": 40.02
+   },
+   "frame work": {
+    "samples": 1566,
+    "p50": 25.92,
+    "p95": 31.2,
+    "p99": 32.92,
+    "max": 35.94
+   },
+   "paint": {
+    "samples": 1567,
+    "p50": 2.84,
+    "p95": 3.46,
+    "p99": 3.89,
+    "max": 4.81
+   },
+   "tick": {
+    "samples": 1566,
+    "p50": 1.03,
+    "p95": 2.58,
+    "p99": 2.99,
+    "max": 4.0
+   }
+  },
+  "backlog_messages": {
+   "samples": 1566,
+   "p50": 1.0,
+   "p95": 4.0,
+   "p99": 5.0,
+   "max": 5.0
+  },
+  "analysis": {
+   "frames": 2474,
+   "events": 434,
+   "dropped_blocks": 0,
+   "dropped_audio_frames": 0,
+   "queue_high_water": 2,
+   "discontinuities": 0,
+   "dsp_ms": {
+    "samples": 2474,
+    "p50": 2.165908999813837,
+    "p95": 2.9658706500413246,
+    "max": 5.4868639999767765
+   },
+   "instrument_analysis_ms": null,
+   "queue_ms": {
+    "samples": 2474,
+    "p50": 0.2281969991599908,
+    "p95": 0.37645185002475046,
+    "max": 4.272027999832062
+   },
+   "estimated_capture_center_to_publish_ms": {
+    "samples": 2474,
+    "p50": 29.52623685503204,
+    "p95": 30.414717640065646,
+    "max": 33.433262910490164
+   },
+   "logger_dropped_messages": 0,
+   "native_dropped_packets": 0
+  },
+  "messages_dropped_by_window": 0,
+  "messages_dropped_by_forwarder": 0,
+  "window_process_cpu_percent_of_one_core": 38,
+  "window_process_memory_mib": 333,
+  "analysis_process_cpu_percent_of_one_core": 22,
+  "analysis_process_memory_mib": 187,
+  "renderer": {
+   "backend": "gpu",
+   "gpu_ms": 15.52032,
+   "buffers_mib": 13.9,
+   "scene_scale": 0.7
+  }
+ },
+ "classic_character": {
+  "source": "file at playing speed",
+  "measured_seconds": 44.9,
+  "window": "1280x800",
+  "screen": "1280x800 at 90 Hz",
+  "mode": "radial",
+  "theme": "classic",
+  "character": true,
+  "frame_rate": {
+   "frames_per_second": 90.0,
+   "choice": "automatic",
+   "display_choice": 90.0,
+   "stepped_down": 0,
+   "steps_down": 0,
+   "steps_up": 0
+  },
+  "frames_per_second": 87.9,
+  "timings_ms": {
+   "consume": {
+    "samples": 3948,
+    "p50": 0.18,
+    "p95": 0.28,
+    "p99": 0.34,
+    "max": 0.49
+   },
+   "frame interval": {
+    "samples": 3948,
+    "p50": 11.22,
+    "p95": 13.28,
+    "p99": 14.7,
+    "max": 22.88
+   },
+   "frame work": {
+    "samples": 3948,
+    "p50": 10.38,
+    "p95": 13.02,
+    "p99": 14.69,
+    "max": 22.98
+   },
+   "paint": {
+    "samples": 3948,
+    "p50": 9.02,
+    "p95": 11.29,
+    "p99": 12.69,
+    "max": 21.44
+   },
+   "tick": {
+    "samples": 3948,
+    "p50": 0.6,
+    "p95": 1.13,
+    "p99": 2.21,
+    "max": 2.97
+   }
+  },
+  "backlog_messages": {
+   "samples": 3948,
+   "p50": 1.0,
+   "p95": 1.65,
+   "p99": 3.0,
+   "max": 4.0
+  },
+  "analysis": {
+   "frames": 2457,
+   "events": 431,
+   "dropped_blocks": 0,
+   "dropped_audio_frames": 0,
+   "queue_high_water": 2,
+   "discontinuities": 0,
+   "dsp_ms": {
+    "samples": 2457,
+    "p50": 1.9379559998924378,
+    "p95": 2.7713761992345085,
+    "max": 5.323424000380328
+   },
+   "instrument_analysis_ms": null,
+   "queue_ms": {
+    "samples": 2457,
+    "p50": 0.18389600154478103,
+    "p95": 0.3298260024166665,
+    "max": 2.0293789966672193
+   },
+   "estimated_capture_center_to_publish_ms": {
+    "samples": 2457,
+    "p50": 29.23263494501589,
+    "p95": 30.184440438984893,
+    "max": 32.59326417953708
+   },
+   "logger_dropped_messages": 0,
+   "native_dropped_packets": 0
+  },
+  "messages_dropped_by_window": 0,
+  "messages_dropped_by_forwarder": 0,
+  "window_process_cpu_percent_of_one_core": 110,
+  "window_process_memory_mib": 281,
+  "analysis_process_cpu_percent_of_one_core": 19,
+  "analysis_process_memory_mib": 187,
+  "renderer": {
+   "backend": "cpu",
+   "gpu_ms": null,
+   "buffers_mib": null,
+   "scene_scale": null
+  }
+ },
+ "bars": {
+  "source": "file at playing speed",
+  "measured_seconds": 45.0,
+  "window": "1280x800",
+  "screen": "1280x800 at 90 Hz",
+  "mode": "bars",
+  "theme": null,
+  "character": false,
+  "frame_rate": {
+   "frames_per_second": 90.0,
+   "choice": "automatic",
+   "display_choice": 90.0,
+   "stepped_down": 0,
+   "steps_down": 0,
+   "steps_up": 0
+  },
+  "frames_per_second": 90.0,
+  "timings_ms": {
+   "consume": {
+    "samples": 4050,
+    "p50": 0.22,
+    "p95": 0.31,
+    "p99": 0.36,
+    "max": 0.72
+   },
+   "frame interval": {
+    "samples": 4050,
+    "p50": 11.07,
+    "p95": 12.63,
+    "p99": 13.53,
+    "max": 19.66
+   },
+   "frame work": {
+    "samples": 4050,
+    "p50": 6.22,
+    "p95": 7.75,
+    "p99": 9.61,
+    "max": 15.51
+   },
+   "paint": {
+    "samples": 4050,
+    "p50": 4.82,
+    "p95": 5.73,
+    "p99": 7.01,
+    "max": 14.14
+   },
+   "tick": {
+    "samples": 4050,
+    "p50": 0.61,
+    "p95": 0.92,
+    "p99": 2.18,
+    "max": 3.14
+   }
+  },
+  "backlog_messages": {
+   "samples": 4050,
+   "p50": 1.0,
+   "p95": 1.0,
+   "p99": 3.0,
+   "max": 4.0
+  },
+  "analysis": {
+   "frames": 2495,
+   "events": 438,
+   "dropped_blocks": 0,
+   "dropped_audio_frames": 0,
+   "queue_high_water": 1,
+   "discontinuities": 0,
+   "dsp_ms": {
+    "samples": 2495,
+    "p50": 2.107010001054732,
+    "p95": 2.862542702132485,
+    "max": 6.901879998622462
+   },
+   "instrument_analysis_ms": null,
+   "queue_ms": {
+    "samples": 2495,
+    "p50": 0.21561700123129413,
+    "p95": 0.3385170010005821,
+    "max": 1.2671969998336863
+   },
+   "estimated_capture_center_to_publish_ms": {
+    "samples": 2495,
+    "p50": 29.444875738205155,
+    "p95": 30.27920158217603,
+    "max": 34.27394489388099
+   },
+   "logger_dropped_messages": 0,
+   "native_dropped_packets": 0
+  },
+  "messages_dropped_by_window": 0,
+  "messages_dropped_by_forwarder": 0,
+  "window_process_cpu_percent_of_one_core": 70,
+  "window_process_memory_mib": 252,
+  "analysis_process_cpu_percent_of_one_core": 21,
+  "analysis_process_memory_mib": 187,
+  "renderer": {
+   "backend": "cpu",
+   "gpu_ms": null,
+   "buffers_mib": null,
+   "scene_scale": null
+  }
+ }
+}
