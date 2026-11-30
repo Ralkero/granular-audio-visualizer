@@ -39,6 +39,7 @@ from .colours import ColourConfig
 from .energy import BLEND_STEPS
 from .intensity import tint
 from .dominance import DEFAULT_EDGES
+from .pacing import RateGovernor
 from .perf import Timings
 from .response import BASELINE, EXPRESSIVE
 from .state import ROWS, SpectrumDisplay, VisualState
@@ -63,6 +64,8 @@ AHEAD = 0.08  # share of the time axis kept to the right of "now" for prediction
 QUEUE = 2048
 FRAME_S = 1 / 60  # the cadence frames are drawn at
 ACTIVE_MS = 16  # the longest the timer sleeps while frames are being drawn
+REDUCED_SCALE = 0.5  # Radiant's scene scale at reduced detail (full: renderer.SCENE_SCALE, 0.7)
+UNSEEN_MS = 100  # between ticks while the window is not shown by the system
 DRAIN_S = 0.006  # most time one frame may spend taking in messages
 DRAIN_MOST = 1024  # and most messages
 SECTIONS = ("timeline", "details", "notes")
@@ -146,17 +149,14 @@ def ring_profile(bands, step=0.25):
     # Only the lines' own stretches are worked out: (line, distance) pairs laid out flat.
     first = np.clip(np.floor(low / step).astype(int), 0, len(at) - 1)
     last = np.clip(np.ceil(high / step).astype(int), 0, len(at) - 1)
-    red, green, blue, cover = (np.zeros(len(at)) for _ in range(4))  # premultiplied
+    mixed = np.zeros((len(at), 4))  # premultiplied red, green, blue, and how much is covered
+    paint = np.column_stack((paint, np.ones(len(lines))))
     for index in range(len(lines)):
         part = slice(first[index], last[index] + 1)
-        here = share[index] * np.clip(np.minimum(at[part] - low[index], high[index] - at[part]), 0.0, 1.0)
-        keep = 1.0 - here
-        red[part] = red[part] * keep + paint[index, 0] * here
-        green[part] = green[part] * keep + paint[index, 1] * here
-        blue[part] = blue[part] * keep + paint[index, 2] * here
-        cover[part] = cover[part] * keep + here
-    channel = [np.round(np.clip(values, 0.0, 1.0) * 255.0).astype(np.uint32) for values in (cover, red, green, blue)]
-    return (channel[0] << 24) | (channel[1] << 16) | (channel[2] << 8) | channel[3]
+        here = (share[index] * np.clip(np.minimum(at[part] - low[index], high[index] - at[part]), 0.0, 1.0))[:, None]
+        mixed[part] = mixed[part] * (1.0 - here) + paint[index] * here
+    channel = np.round(np.clip(mixed, 0.0, 1.0) * 255.0).astype(np.uint32)
+    return (channel[:, 3] << 24) | (channel[:, 0] << 16) | (channel[:, 1] << 8) | channel[:, 2]
 
 
 def automatic_rate(refresh):
@@ -236,6 +236,7 @@ class Canvas(canvas_base()):
         self.perf = Timings()
         self._last_paint = None
         self.painted = 0
+        self.done_at = None
         self.show_stats = False
         self._background = None
         self._colors = {}
@@ -660,6 +661,7 @@ class Canvas(canvas_base()):
             self.perf.add("frame interval", (began - self._last_paint) * 1000)
         self._last_paint = began
         self.painted += 1
+        self.done_at = perf_counter()  # for the frame's work time (VisualizerWindow.tick)
 
     # -- what the energy state does to the whole field (QPainter renderers) ---------------------
 
@@ -1780,11 +1782,15 @@ class VisualizerWindow(QWidget):
         self.stack.addWidget(self.canvas)
         self.plasma = None
         self.effects = "auto"  # "auto": the graphics card when it can; "off": phase 1 drawing
+        self.radiant_scale = None  # None: the renderer's own scene scale (set_radiant_scale)
         self.effects_problem = ""  # why the effects layer is not in use, when it is wanted
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.frame_s = FRAME_S  # seconds per frame; see set_frame_rate
-        self.frame_rate = None  # None: chosen from the display
+        self.frame_rate = None  # None: chosen from the display; "half": half of that; or a number
+        # The automatic rate, stepped down while the machine cannot hold it (pacing.py).
+        self.governor = RateGovernor(1.0 / FRAME_S)
+        self._tick_began = self._work_s = None
         self.timer.timeout.connect(self.poll)
         self.last_tick = self.next_frame = perf_counter()
         self.timer.start(ACTIVE_MS)
@@ -1820,6 +1826,8 @@ class VisualizerWindow(QWidget):
                 from .themes.radiant_gpu.view import PlasmaView
 
                 self.plasma = PlasmaView(self.canvas.plasma_values, self)
+                if self.radiant_scale is not None:
+                    self.plasma.renderer.scale = self.radiant_scale
                 self.plasma.failed.connect(self.effects_failed)
                 self.stack.addWidget(self.plasma)
                 self.stack.setCurrentWidget(self.canvas)  # the canvas stays on top
@@ -1827,6 +1835,24 @@ class VisualizerWindow(QWidget):
         if self.plasma is not None:
             self.plasma.setVisible(showing)
         self.canvas.gpu = showing
+
+    def set_radiant_scale(self, scale=None):
+        """The size Radiant's scene is drawn at on the graphics card, as a share of the
+        view's size (the composite is always at the view's full size). None: the renderer's
+        own (``renderer.SCENE_SCALE``). The card's time per frame goes with the square of it."""
+        from .themes.radiant_gpu.renderer import SCENE_SCALE
+
+        self.radiant_scale = SCENE_SCALE if scale is None else min(1.0, max(0.35, float(scale)))
+        if self.plasma is not None:
+            self.plasma.renderer.scale = self.radiant_scale
+            self.plasma.update()
+
+    def set_radiant_detail(self, detail):
+        """How finely Radiant's effects are worked out: "full" (the renderer's own scene
+        scale) or "reduced" (``REDUCED_SCALE``: a little softer, about 40% less of the
+        graphics card's time; measured on a Steam Deck, see docs/PERFORMANCE.md)."""
+        if detail in ("full", "reduced"):
+            self.set_radiant_scale(REDUCED_SCALE if detail == "reduced" else None)
 
     def effects_failed(self, problem):
         """The card could not draw the effects (no context, a shader that did not compile):
@@ -1846,6 +1872,7 @@ class VisualizerWindow(QWidget):
                 "submit_ms": renderer.cpu_ms,
                 "gpu_ms": renderer.gpu_ms,
                 "buffers_mib": round(renderer.memory() / 2**20, 1),
+                "scene_scale": renderer.scale,
                 "frames": renderer.frames,
             }
         if self.effects == "off":
@@ -2054,9 +2081,24 @@ class VisualizerWindow(QWidget):
     def tick(self):
         """One frame: take in messages (bounded), advance the animation, ask for a paint."""
         clock = perf_counter()
-        dt, self.last_tick = min(0.25, clock - self.last_tick), clock
+        since, active = clock - self.last_tick, self.timer.interval() < UNSEEN_MS
+        dt, self.last_tick = min(0.25, since), clock
         perf = self.canvas.perf
         perf.add("tick interval", dt * 1000)
+        # What the frame before this one took, from the start of its tick until its picture
+        # was handed over (the graphics card's part too, where the view waits for it).
+        done = self.canvas.done_at
+        if self.canvas.gpu and self.plasma is not None and self.plasma.swapped_at is not None:
+            done = self.plasma.swapped_at
+        work = done - self._tick_began if done is not None and self._tick_began is not None and done > self._tick_began else None
+        if work is not None:
+            perf.add("frame work", work * 1000)
+        self._tick_began = clock
+        if self.frame_rate is None and active and since < 0.09 and self.isVisible():
+            rate = self.governor.frame(clock, since, work)
+            if rate is not None:
+                self.frame_s = 1.0 / rate
+                perf.count("frame rate changes")
         if self.subscription is not None:
             perf.add("backlog", len(self.subscription))
             drained = 0
@@ -2082,23 +2124,50 @@ class VisualizerWindow(QWidget):
         # Nothing arriving and nothing moving: check a few times a second instead.
         if self.canvas.settled():
             interval = 250
+        elif self.out_of_sight():
+            # Minimised, or on a desktop that is not shown: nothing is painted, so nothing
+            # needs to be worked out at the display's pace. Messages are still taken in, in
+            # order, ten times a second, and the picture is current the moment it is shown.
+            interval = UNSEEN_MS
+            perf.count("ticks while not shown")
         else:  # until the next frame is due
             interval = max(1, min(ACTIVE_MS, int((self.next_frame - perf_counter()) * 1000)))
         if self.timer.interval() != interval:
             self.timer.start(interval)
+
+    def out_of_sight(self):
+        """True when the window exists but the system is not showing it (minimised, or not
+        exposed): it is told to paint nothing then."""
+        handle = self.window().windowHandle()
+        return handle is not None and self.isVisible() and (not handle.isExposed() or self.window().isMinimized())
 
     # -- sections and layout -------------------------------------------------------------------
 
     def set_frame_rate(self, rate=None):
         """Frames per second to draw at. None chooses from the display the window is on:
         the refresh rate divided by a whole number, as near 66 as that gets (60 on a 60,
-        120, 180 or 240 Hz display, 72 on 144 Hz). A rate that divides the refresh rate
-        gives every frame the same time on screen; one that does not cannot."""
+        120, 180 or 240 Hz display, 72 on 144 Hz, 90 on 90 Hz), and half or a third of that
+        for as long as the machine cannot hold it (``pacing.RateGovernor``). "half" is half
+        the automatic rate, always: less work, for a battery. A rate that divides the
+        refresh rate gives every frame the same time on screen; one that does not cannot."""
         self.frame_rate = rate
-        if rate is None:
+        if rate is None or rate == "half":
             screen = self.screen()
-            rate = automatic_rate(screen.refreshRate() if screen is not None else 60.0)
+            chosen = automatic_rate(screen.refreshRate() if screen is not None else 60.0)
+            self.governor.rebase(chosen)
+            rate = self.governor.rate if rate is None else chosen / 2
         self.frame_s = 1.0 / min(240.0, max(20.0, float(rate)))
+
+    def frame_rate_report(self):
+        """The rate frames are drawn at now and how it was chosen: for diagnostics."""
+        report = {"frames_per_second": round(1.0 / self.frame_s, 2), "choice": "fixed"}
+        if self.frame_rate is None:
+            governor = self.governor
+            report.update(choice="automatic", display_choice=round(governor.levels[0], 2),
+                          stepped_down=governor.level, steps_down=governor.steps_down, steps_up=governor.steps_up)  # fmt: skip
+        elif self.frame_rate == "half":
+            report["choice"] = "half"
+        return report
 
     def set_section(self, name, *, shown=None, height=None):
         """Show or hide a section under the main visualizer, or set its height in pixels
@@ -2132,6 +2201,7 @@ class VisualizerWindow(QWidget):
         """Rolling timings of message intake and painting (see ``perf.Timings``)."""
         report = self.canvas.perf.stats()
         report["radiant renderer"] = self.renderer_report()
+        report["frame rate"] = self.frame_rate_report()
         if self.subscription is not None:
             report["dropped by this window"] = self.dropped + self.subscription.dropped
         return report
@@ -2154,14 +2224,15 @@ class VisualizerWindow(QWidget):
             self.plasma = None
 
     def showEvent(self, event):
-        if self.frame_rate is None:
-            self.set_frame_rate(None)
+        if self.frame_rate in (None, "half"):
+            self.set_frame_rate(self.frame_rate)
             handle = self.window().windowHandle()
             if handle is not None and not getattr(self, "_watching_screen", False):
                 self._watching_screen = True  # moved to another display: choose again
                 handle.screenChanged.connect(
-                    lambda _screen: self.frame_rate is None and self.set_frame_rate(None)
+                    lambda _screen: self.frame_rate in (None, "half") and self.set_frame_rate(self.frame_rate)
                 )
+        self.governor.restart()
         self.last_tick = perf_counter()
         if not self.timer.isActive():
             self.timer.start(ACTIVE_MS)

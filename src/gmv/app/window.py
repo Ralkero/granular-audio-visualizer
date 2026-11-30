@@ -301,9 +301,12 @@ class SettingsDrawer(QFrame):
         self.frame_rate = Combo()
         self.frame_rate.addItem("Automatic (a whole fraction of the display's rate)", "auto")
         self.frame_rate.addItem("Every refresh of the display (more CPU)", "display")
+        self.frame_rate.addItem("Half the automatic rate (less power)", "half")
         self.frame_rate.setToolTip(
             "Automatic draws at the display's refresh rate divided by a whole number, near "
-            "60 to 72 frames a second, so every frame is on screen equally long."
+            "60 to 90 frames a second, so every frame is on screen equally long, and at half "
+            "or a third of that while this computer cannot keep up. Half the automatic rate "
+            "is for running on a battery."
         )
         self.frame_rate.currentIndexChanged.connect(self.apply_frame_rate)
         self.form.addRow("Frame rate", self.frame_rate)
@@ -434,6 +437,18 @@ class SettingsDrawer(QFrame):
             lambda: self.view.set_radiant_effects(self.radiant_effects.currentData())
         )
         box.addLayout(row(QLabel("Effects"), self.radiant_effects))
+        self.radiant_detail = Combo()
+        self.radiant_detail.addItem("Full", "full")
+        self.radiant_detail.addItem("Reduced (softer; about 40% less work for the graphics card)", "reduced")
+        self.radiant_detail.setToolTip(
+            "The size the plasma effects are worked out at before they are brought up to the "
+            "window's size. Reduced is a little softer in fine lines and takes about 40% less "
+            "of the graphics card's time: for a small computer running on its battery."
+        )
+        self.radiant_detail.currentIndexChanged.connect(
+            lambda: self.view.set_radiant_detail(self.radiant_detail.currentData())
+        )
+        box.addLayout(row(QLabel("Detail"), self.radiant_detail))
         self.radiant_fold = QToolButton(text="Radiant palette  \u25b8")
         self.radiant_fold.setCheckable(True)
         self.radiant_fold.setToolTip("Choose the colour of every part of the Radiant theme.")
@@ -563,6 +578,8 @@ class SettingsDrawer(QFrame):
         if self.frame_rate.currentData() == "display":
             screen = self.view.screen()
             self.view.set_frame_rate(screen.refreshRate() if screen is not None else 60.0)
+        elif self.frame_rate.currentData() == "half":
+            self.view.set_frame_rate("half")
         else:
             self.view.set_frame_rate(None)
 
@@ -880,6 +897,7 @@ class SettingsDrawer(QFrame):
             "radial_theme": self.radial_theme.currentData(),
             "radiant_palette": self.view.radiant_palette.saved(),
             "radiant_effects": self.radiant_effects.currentData(),
+            "radiant_detail": self.radiant_detail.currentData(),
         }
 
     def restore(self, saved):
@@ -919,6 +937,9 @@ class SettingsDrawer(QFrame):
         self.sync_radiant_controls()
         self.radiant_effects.setCurrentIndex(
             max(0, self.radiant_effects.findData(saved.get("radiant_effects", "auto")))
+        )
+        self.radiant_detail.setCurrentIndex(
+            max(0, self.radiant_detail.findData(saved.get("radiant_detail", "full")))
         )
         self.radial_theme.setCurrentIndex(
             max(0, self.radial_theme.findData(saved.get("radial_theme", DEFAULT_THEME)))
@@ -1333,6 +1354,11 @@ class MainWindow(QWidget):
                     f"drawing p95 {ordered[int(len(ordered) * 0.95)]:.1f} ms per frame · "
                     f"messages dropped by the display {canvas.info.get('dropped', 0)}"
                 )
+                rate = self.view.frame_rate_report()
+                lines["Display"] += f" · {rate['frames_per_second']:g} frames a second ({rate['choice']}"
+                if rate.get("stepped_down"):
+                    lines["Display"] += f", stepped down from {rate['display_choice']:g} to keep frames even"
+                lines["Display"] += ")"
             if canvas.themed() is not None:
                 report = self.view.renderer_report()
                 text = f"{report['backend'].upper()}: {report['detail']}"
