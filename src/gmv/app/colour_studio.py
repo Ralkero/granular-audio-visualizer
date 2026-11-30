@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from ..visualizer.colours import BY_KEY, DEFAULT, EFFECTS
 from ..visualizer.energy import STATES, TITLES
 from .colour_picker import ColourPicker, Swatch
+from ..gamepad.navigation import plain_rows
 
 STUDIO_STYLE = """
 QWidget#studio { background: #0d1018; }
@@ -59,6 +60,7 @@ class ColourStudio(QWidget):
 
         # Themes.
         self.themes = QComboBox()
+        plain_rows(self.themes)  # the row the keyboard or a gamepad is on is highlighted
         self.themes.setMinimumWidth(220)
         self.themes.activated.connect(lambda _index: self.apply_theme(self.themes.currentData()))
         self.save_button = QPushButton("Save as…")
