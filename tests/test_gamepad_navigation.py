@@ -557,13 +557,14 @@ def test_b_rejects_a_dialog_before_anything_behind_it(main, app):
 
 
 def test_file_dialogs_are_qts_own_while_a_gamepad_is_in_use_and_the_systems_otherwise(main, app):
-    assert app_window.file_dialog_options() == QFileDialog.Option.DontUseNativeDialog  # one is connected
+    own = {"options": QFileDialog.Option.DontUseNativeDialog}
+    assert app_window.file_dialog_options() == own  # a gamepad is connected
     main.deck.unplug()
-    assert app_window.file_dialog_options() == QFileDialog.Option(0)
+    assert app_window.file_dialog_options() == {}  # the call is what it always was
     main.deck.send()
-    assert app_window.file_dialog_options() == QFileDialog.Option.DontUseNativeDialog
+    assert app_window.file_dialog_options() == own
     main.drawer.gamepad.setChecked(False)
-    assert app_window.file_dialog_options() == QFileDialog.Option(0)
+    assert app_window.file_dialog_options() == {}
 
 
 def test_a_file_is_chosen_in_the_file_dialog_with_the_controller(main, app, tmp_path):

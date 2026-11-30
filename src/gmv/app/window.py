@@ -129,13 +129,14 @@ class Combo(QComboBox):
 
 
 def file_dialog_options():
-    """Qt's own file dialog while a gamepad is in use, the system's otherwise. The system's
-    dialog belongs to another program, which a controller here cannot reach; Qt's is part of
-    this one, so the same navigation works in it."""
+    """What to add to a file dialog's call: Qt's own dialog while a gamepad is in use, and
+    nothing otherwise (the system's dialog, called exactly as before). The system's dialog
+    belongs to another program, which a controller here cannot reach; Qt's is part of this
+    one, so the same navigation works in it."""
     app = QApplication.instance()
     if app is not None and app.property("gmv_gamepad_in_use"):
-        return QFileDialog.Option.DontUseNativeDialog
-    return QFileDialog.Option(0)
+        return {"options": QFileDialog.Option.DontUseNativeDialog}
+    return {}
 
 
 def row(*widgets):
@@ -823,7 +824,7 @@ class SettingsDrawer(QFrame):
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Choose audio file", "", "Audio (*.wav *.flac *.ogg *.mp3 *.aiff);;All files (*)",
-            options=file_dialog_options(),
+            **file_dialog_options(),
         )  # fmt: skip
         if path:
             self.file.setText(path)
@@ -844,7 +845,7 @@ class SettingsDrawer(QFrame):
             "Weights and models (*.npz *.json)"
             if target is self.guitar_model
             else "Weights (*.npz)",
-            options=file_dialog_options(),
+            **file_dialog_options(),
         )
         if path:
             target.setText(path)
@@ -1436,7 +1437,7 @@ class MainWindow(QWidget):
             "Choose a recorded session",
             str(self.controller.session_root),
             "Messages (messages.jsonl)",
-            options=file_dialog_options(),
+            **file_dialog_options(),
         )
         if path:
             self.replay(path)
@@ -1449,7 +1450,7 @@ class MainWindow(QWidget):
 
     def export_session(self):
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export logs", "analysis.zip", "ZIP (*.zip)", options=file_dialog_options()
+            self, "Export logs", "analysis.zip", "ZIP (*.zip)", **file_dialog_options()
         )
         if path:
             try:

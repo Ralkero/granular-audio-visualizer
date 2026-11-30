@@ -146,19 +146,57 @@ Measured on the Steam Deck, the real application full screen on its own panel re
 generated session with Classic and Sonic Character (the renderer nearest its limit: 88 of 90
 frames a second), 30 s each, twice:
 
-COST_TABLE
+| | Frames a second | Frame interval p95 / p99 (ms) | Window CPU (% of a core) |
+|---|---|---|---|
+| No gamepad support at all | 86.8, 87.7 | 13.8 / 16.4, 13.4 / 14.6 | 113, 115 |
+| Gamepad support on, Steam's virtual gamepad attached and at rest | 86.7, 86.4 | 13.5 / 14.9, 13.6 / 15.1 | 119, 120 |
+| Settings open and scrolled all the time by the program, no gamepad support (the control) | 58.0, 58.0 | 23.0 / 24.1, 23.0 / 24.1 | 106, 104 |
+| Settings open, a controller in constant use (a direction every 0.15 s, the right stick scrolling throughout) | 77.5, 77.0 | 17.0 / 22.4, 17.4 / 22.5 | 119, 118 |
 
-Reading the controller: 0.17 ms a read on its own thread. Nothing runs per frame.
+A controller at rest costs no frames that can be told from the difference between two
+identical runs, and about five hundredths of one core. Using Settings while a renderer at
+its limit draws costs frames with or without a controller: it is the window repainting
+Settings as it scrolls, which the last two rows show from both sides (the automatic frame
+rate stepped down to 45 in all four of those runs, as it is meant to, and comes back by
+itself). The navigation's own work in the last row was 1.3 s of 30 s, about 1.5 ms a step.
+
+Two things were found by measuring and changed before these figures: a filter on the whole
+application (called for every paint and timer event) and a read that made some twenty calls
+into the library each cost about one frame a second at rest. The navigator now hears only
+the windows' key and mouse presses, and a read makes two calls unless something happened.
+
+Reading the controller: 0.05 ms a read at rest, 0.17 ms when the whole state is asked for,
+on its own thread. Nothing runs per frame.
 
 ## Validation
 
-**Automated tests.** `tests/test_gamepad_input.py` (30) and `tests/test_gamepad_navigation.py`
-(27). TEST_SUITE_LINE
+**Automated tests.** `tests/test_gamepad_input.py` (33: buttons, directions and their
+repeat, the stick's dead zone, triggers, scrolling, what is held across a change of window,
+the manager and its thread, the reader's cadence, SDL through a stand-in) and
+`tests/test_gamepad_navigation.py` (27: every window listed above, driven through the real
+manager and navigator). The whole suite on the Deck: 803 passed, 12 failed, 3 skipped;
+`ruff check` passes.
+
+Of the 12, one was a regression of this work (an existing test of the weights dialog, which
+calls the file dialog in a way the first version of the gamepad change no longer matched);
+it was corrected, so that without a gamepad the file dialog is called exactly as before, and
+that test file passes. The other 11 are the failures the performance branch already has on
+this Deck, unchanged: seven that assume a faster processor (`test_visualizer.py` 2,
+`test_app.py` 1, `test_platform_app.py` 2 to 4), three that count Python's own helper
+process as a leftover worker (`test_remote.py`), two graphics-card thresholds
+(`test_radiant_smoke.py`). See STEAM_DECK_PERFORMANCE.md.
 
 **Simulated input.** Every navigation result above comes from a stand-in controller: states
 fed to the real manager, mapper and navigator, driving the real windows offscreen. The SDL
 reader is tested against a stand-in for the library (detection by kind, removal, the one made
 in its place, a library that will not start or is not there).
+
+The same stand-in controller was run against the real application **inside a nested
+Gamescope** on the Deck's desktop (`gamescope -W 1280 -H 800 -- …`; Gamescope is the
+compositor Gaming Mode uses, and GMV chose Qt's X11 plugin there as designed). The Sonic
+Character Monitor, the Colors window, the controls dialog and a drop-down list each came to
+the front, took the navigation, and gave the focus back to the control they were opened
+from. This is Gamescope on the desktop, not Gaming Mode, and not a real controller.
 
 **Real hardware (Steam Deck OLED, SteamOS, Desktop Mode, docked, on mains).**
 
@@ -200,13 +238,18 @@ On the Steam Deck. Expect about fifteen minutes. Nothing here needs a mouse or t
 screen once GMV is in the Steam library; adding it there does (step 1).
 
 **Before: put this branch in the Steam library (Desktop Mode, once).** The installed GMV is
-not touched. In Steam: Games → Add a Non-Steam Game to My Library → Browse → choose
-`LAUNCHER_PATH` → Add Selected Programs. Then Return to Gaming Mode.
+not touched. In Steam: Games → Add a Non-Steam Game to My Library, tick **GMV gamepad test
+(branch)** in the list, Add Selected Programs. Then Return to Gaming Mode. (That entry starts
+`scripts/steam_launch.sh` of this checkout; on the Deck used for this work it was added to
+the application menu as `~/.local/share/applications/gmv-gamepad-test.desktop`, which can be
+deleted when the test is over. On another machine, add `scripts/steam_launch.sh` with
+Browse.) What the program says when started from Steam is in
+`~/.cache/gmv-steam-launch.log`, with the controller variables Steam set.
 
 **In Gaming Mode:**
 
 1. Start music in something first (so there is sound to capture). In the Library, under
-   Non-Steam, start the entry you added. **Expect:** GMV opens full screen.
+   Non-Steam, start **GMV gamepad test (branch)**. **Expect:** GMV opens full screen.
 2. Press the D-pad once. **Expect:** an amber frame appears round **Start**. Nothing starts.
 3. D-pad left and right along the top bar. **Expect:** the frame moves one button at a time,
    stops at each end. Press **A** on Vocals: the vocals layer hides; A again: it is back.
@@ -219,8 +262,9 @@ not touched. In Steam: Games → Add a Non-Steam Game to My Library → Browse �
    **Expect:** the picture changes. Open it again and press **B**: it closes, nothing changes.
 7. On Smoothing: D-pad **left / right**. **Expect:** the slider moves. On "Show beats…":
    **A** ticks and unticks it.
-8. In Advanced, on "Debug recording": **A** (the frame turns cyan), D-pad up twice, **A**.
-   **Expect:** 2 seconds; then set it back to Off the same way.
+8. In Advanced, on the first number of "Window / hop (ms)": **A** (the frame turns cyan),
+   D-pad up twice, down twice, **A** (amber again). **Expect:** the number goes up by two and
+   back, and the D-pad moves the focus again afterwards.
 9. On "Band edges": **A**. **Expect:** Steam's keyboard opens (if not: Steam + X). Type a
    character, delete it, close the keyboard.
 10. In Audio source set Capture to "Audio file", go right to **Choose…**, **A**. **Expect:**
