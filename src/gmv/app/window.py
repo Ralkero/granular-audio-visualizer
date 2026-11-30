@@ -41,12 +41,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import host, paths, sources
+from .. import gamepad, host, paths, sources
 from ..character.live import LiveCharacter
 from ..visualizer.state import ROWS
 from ..visualizer.themes import DEFAULT as DEFAULT_THEME
 from ..visualizer.themes import THEMES
 from ..visualizer.themes import radiant_palette
+from ..gamepad.help import CONTROLS, ControlsDialog
 from ..visualizer.window import VisualizerWindow
 from .character_monitor import CharacterMonitor
 from .colour_studio import ColourStudio
@@ -97,6 +98,9 @@ QComboBox QAbstractItemView, QMenu {
     color: #e8ebf4; background: #161a26; border: 1px solid #262b3a;
     selection-background-color: #262b3a;
 }
+QComboBox QAbstractItemView::item:selected, QMenu::item:selected {
+    color: #05060a; background: #22d3ee; }
+QLabel#pad { color: #22d3ee; }
 QSlider::groove:horizontal { height: 4px; background: #262b3a; border-radius: 2px; }
 QSlider::handle:horizontal { width: 12px; margin: -5px 0; border-radius: 6px;
     background: #22d3ee; }
@@ -118,6 +122,16 @@ class Combo(QComboBox):
         x, y = self.width() - 16.0, self.height() / 2 + 0.5
         painter.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
         painter.end()
+
+
+def file_dialog_options():
+    """Qt's own file dialog while a gamepad is in use, the system's otherwise. The system's
+    dialog belongs to another program, which a controller here cannot reach; Qt's is part of
+    this one, so the same navigation works in it."""
+    app = QApplication.instance()
+    if app is not None and app.property("gmv_gamepad_in_use"):
+        return QFileDialog.Option.DontUseNativeDialog
+    return QFileDialog.Option(0)
 
 
 def row(*widgets):
@@ -157,18 +171,22 @@ class SettingsDrawer(QFrame):
         self.form.setVerticalSpacing(9)
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
+        self.scroll, self.headings = scroll, []
         self.build_source()
         self.build_analysis()
         self.build_visualizer()
         self.build_appearance()
         self.build_instruments()
         self.build_sessions()
+        self.build_input()
         self.build_diagnostics()
         self.build_advanced()
         self.source_changed()
 
     def heading(self, text, note=None):
-        self.form.addRow(QLabel(text.upper(), objectName="heading"))
+        label = QLabel(text.upper(), objectName="heading")
+        self.headings.append(label)  # L1 / R1 on a gamepad go from one to the next
+        self.form.addRow(label)
         if note:
             label = QLabel(note)
             label.setWordWrap(True)
@@ -684,6 +702,23 @@ class SettingsDrawer(QFrame):
         self.form.addRow(self.session)
         self.form.addRow(row(self.open_session, self.export_session, self.replay))
 
+    def build_input(self):
+        self.heading("Input")
+        self.gamepad = QCheckBox("Gamepad navigation")
+        self.gamepad.setChecked(True)
+        self.gamepad.setToolTip(
+            "Get about the whole application with a game controller (on a Steam Deck, its own "
+            "buttons and sticks). Turn off if a controller does something it should not. The "
+            "keyboard and mouse work either way."
+        )
+        self.gamepad_status = QLabel("Not started", objectName="value")
+        self.gamepad_status.setWordWrap(True)
+        self.gamepad_help = QPushButton("Show the controls")
+        self.gamepad_help.setToolTip("; ".join(f"{control}: {does}" for control, does in CONTROLS[:3]) + " …")
+        self.form.addRow(self.gamepad)
+        self.form.addRow(self.gamepad_status)
+        self.form.addRow(row(self.gamepad_help))
+
     def build_diagnostics(self):
         self.heading("Diagnostics")
         self.diagnostics = QLabel("Not started", objectName="value")
@@ -783,8 +818,9 @@ class SettingsDrawer(QFrame):
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Choose audio file", "", "Audio (*.wav *.flac *.ogg *.mp3 *.aiff);;All files (*)"
-        )
+            self, "Choose audio file", "", "Audio (*.wav *.flac *.ogg *.mp3 *.aiff);;All files (*)",
+            options=file_dialog_options(),
+        )  # fmt: skip
         if path:
             self.file.setText(path)
 
@@ -804,6 +840,7 @@ class SettingsDrawer(QFrame):
             "Weights and models (*.npz *.json)"
             if target is self.guitar_model
             else "Weights (*.npz)",
+            options=file_dialog_options(),
         )
         if path:
             target.setText(path)
@@ -898,6 +935,7 @@ class SettingsDrawer(QFrame):
             "radiant_palette": self.view.radiant_palette.saved(),
             "radiant_effects": self.radiant_effects.currentData(),
             "radiant_detail": self.radiant_detail.currentData(),
+            "gamepad": self.gamepad.isChecked(),
         }
 
     def restore(self, saved):
@@ -941,6 +979,7 @@ class SettingsDrawer(QFrame):
         self.radiant_detail.setCurrentIndex(
             max(0, self.radiant_detail.findData(saved.get("radiant_detail", "full")))
         )
+        self.gamepad.setChecked(bool(saved.get("gamepad", True)))
         self.radial_theme.setCurrentIndex(
             max(0, self.radial_theme.findData(saved.get("radial_theme", DEFAULT_THEME)))
         )
@@ -994,6 +1033,10 @@ class MainWindow(QWidget):
         self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.slide.finished.connect(self.slide_finished)
         self.drawer_open = False
+        self.pads = self.navigator = None  # the gamepad manager and navigator (attach_gamepad)
+        self.focus_before_settings = None
+        self.drawer.gamepad.toggled.connect(self.gamepad_wanted)
+        self.drawer.gamepad_help.clicked.connect(self.show_controls)
         self.drawer.close_button.clicked.connect(lambda: self.show_settings(False))
         self.drawer.engine_changed.connect(self.settings_changed)
         self.drawer.reset_layout.clicked.connect(self.reset_layout)
@@ -1035,6 +1078,97 @@ class MainWindow(QWidget):
         if discover_sources:
             self.refresh_sources()
         self.poll()
+        self.toggle.setFocus()  # where the keyboard and a gamepad start: Start
+
+    # -- gamepad -------------------------------------------------------------------------------
+
+    def attach_gamepad(self, manager, navigator):
+        """Use ``manager`` (``gamepad.GamepadManager``) and ``navigator``. Reading starts if
+        Settings has gamepad navigation on, and stops and starts with that switch."""
+        self.pads, self.navigator = manager, navigator
+        manager.connection_changed.connect(lambda *_: self.gamepad_changed())
+        self.gamepad_wanted(self.drawer.gamepad.isChecked())
+
+    def gamepad_wanted(self, wanted):
+        if self.pads is not None:
+            self.pads.set_enabled(wanted)
+            if wanted:
+                self.pads.start()
+            else:
+                self.pads.stop()
+                self.pads.feed(None)
+        self.gamepad_changed()
+
+    def gamepad_changed(self):
+        """The Input section's line, the mark in the top bar, and which file dialog is used."""
+        pads, wanted = self.pads, self.drawer.gamepad.isChecked()
+        in_use = bool(pads is not None and wanted and pads.connected)
+        if pads is None:
+            text = "Gamepad support is not running in this window."
+        elif not pads.available:
+            text = f"No gamepad support: the controller library (SDL) could not be loaded. {pads.problem}".strip()
+        elif not wanted:
+            text = "Off. Controllers are not read."
+        elif pads.connected:
+            text = f"Connected: {pads.name}"
+        else:
+            text = "On. No gamepad detected; one that appears is picked up by itself."
+            if pads.problem:
+                text += f" ({pads.problem})"
+        self.drawer.gamepad_status.setText(text)
+        self.pad_mark.setVisible(in_use)
+        self.pad_mark.setToolTip(f"Gamepad connected: {pads.name}. Start (☰) opens Settings." if in_use else "")
+        QApplication.instance().setProperty("gmv_gamepad_in_use", in_use)
+        if not in_use and self.navigator is not None and (pads is None or not wanted):
+            self.navigator.conceal()
+
+    def show_controls(self):
+        ControlsDialog(self, STYLE).exec()
+
+    def gamepad_start(self):
+        return self.drawer.source if self.drawer_open else self.toggle
+
+    def gamepad_back(self):
+        """B: close Settings if it is open. Nothing else: never stop, never quit."""
+        if self.drawer_open:
+            self.show_settings(False)
+        return True
+
+    def gamepad_menu(self):
+        self.show_settings(not self.drawer_open)
+
+    def gamepad_section(self, step):
+        """L1 / R1: to the previous or next section of Settings, at its first control."""
+        if not self.drawer_open:
+            return False
+        drawer = self.drawer
+        body = drawer.scroll.widget()
+        controls = sorted(
+            (widget for widget in body.findChildren(QWidget) if gamepad.navigation.navigable(widget, self)),
+            key=lambda widget: widget.mapTo(body, QPoint(0, 0)).y(),
+        )
+        tops = [heading.mapTo(body, QPoint(0, 0)).y() for heading in drawer.headings]
+        firsts = []  # each section's first control, where it has one
+        for index, top in enumerate(tops):
+            below = tops[index + 1] if index + 1 < len(tops) else float("inf")
+            first = next((w for w in controls if top <= w.mapTo(body, QPoint(0, 0)).y() < below), None)
+            if first is not None:
+                firsts.append((drawer.headings[index], first))
+        if not firsts:
+            return False
+        focus = QApplication.focusWidget()
+        at = focus.mapTo(body, QPoint(0, 0)).y() if focus is not None and body.isAncestorOf(focus) else -1
+        current = max((i for i, (heading, _) in enumerate(firsts) if heading.mapTo(body, QPoint(0, 0)).y() <= at), default=-1)
+        if current < 0:
+            target = 0 if step > 0 else len(firsts) - 1
+        else:
+            target = min(len(firsts) - 1, max(0, current + step))
+        heading, first = firsts[target]
+        first.setFocus(Qt.FocusReason.TabFocusReason)
+        # The heading at the top of what shows, with the control under it.
+        drawer.scroll.verticalScrollBar().setValue(max(0, heading.mapTo(body, QPoint(0, 0)).y() - 4))
+        drawer.scroll.ensureWidgetVisible(first, 24, 24)
+        return True
 
     def build_top_bar(self):
         bar = QWidget(objectName="topbar")
@@ -1101,6 +1235,10 @@ class MainWindow(QWidget):
         self.monitor.visibility_changed.connect(self.monitor_shown)
         line.addWidget(self.character_button)
         line.addSpacing(10)
+        self.pad_mark = QLabel("Gamepad", objectName="pad")  # shown while a gamepad is in use
+        self.pad_mark.setAccessibleName("Gamepad connected")
+        self.pad_mark.hide()
+        line.addWidget(self.pad_mark)
         for widget in (self.apply, self.toggle, self.settings_button):
             line.addWidget(widget)
         return bar
@@ -1149,13 +1287,23 @@ class MainWindow(QWidget):
 
     def show_settings(self, opened):
         """Slide the drawer. It only covers part of the picture and never stops analysis."""
-        self.drawer_open = opened
+        was_open, self.drawer_open = self.drawer_open, opened
         self.drawer.setFixedHeight(self.height() - self.view.geometry().top())
         self.slide.stop()
+        focus = QApplication.focusWidget()
         if opened:
             self.drawer.move(self.drawer_position(False))
             self.drawer.show()
             self.drawer.raise_()
+            if not was_open:
+                # The focus goes into Settings, and comes back to where it was on closing.
+                self.focus_before_settings = focus if focus is not None and QWidget.window(focus) is self else None
+                self.drawer.source.setFocus(Qt.FocusReason.TabFocusReason)
+        elif was_open and (focus is None or self.drawer.isAncestorOf(focus)):
+            back = self.focus_before_settings
+            if back is None or not back.isVisibleTo(self) or not back.isEnabled() or self.drawer.isAncestorOf(back):
+                back = self.settings_button
+            back.setFocus(Qt.FocusReason.TabFocusReason)
         self.slide.setStartValue(self.drawer.pos())
         self.slide.setEndValue(self.drawer_position(opened))
         self.slide.start()
@@ -1284,6 +1432,7 @@ class MainWindow(QWidget):
             "Choose a recorded session",
             str(self.controller.session_root),
             "Messages (messages.jsonl)",
+            options=file_dialog_options(),
         )
         if path:
             self.replay(path)
@@ -1295,7 +1444,9 @@ class MainWindow(QWidget):
             )
 
     def export_session(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Export logs", "analysis.zip", "ZIP (*.zip)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export logs", "analysis.zip", "ZIP (*.zip)", options=file_dialog_options()
+        )
         if path:
             try:
                 self.controller.export(path)
@@ -1413,6 +1564,8 @@ class MainWindow(QWidget):
 
     def closeEvent(self, event):
         self.poller.stop()
+        if self.pads is not None:
+            self.pads.stop()
         if self.remember:
             QSettings().setValue("settings", json.dumps(self.drawer.remembered()))
         self.monitor.close()
@@ -1505,6 +1658,7 @@ def window_icon():
 def main(replay=None, speed=1.0):
     app = application()
     window = MainWindow()
+    window.attach_gamepad(*gamepad.install(app, window))
     window.show()
     if replay:
         window.replay(replay, speed)
