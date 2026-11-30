@@ -72,6 +72,8 @@ class PlasmaRenderer:
         self.scale = SCENE_SCALE
         self.gl = self.context = None
         self.programs, self.locations = {}, {}
+        self.sent = {}  # per program: what each uniform was last told (see _set)
+        self.uniforms_sent = 0
         self.buffers, self.size = {}, None
         self.vao = self.monitor = None
         self._timing = False
@@ -97,7 +99,7 @@ class PlasmaRenderer:
             vertex = resources.vertex(self.folder)
             for name in PRE + SHADERS + POST:
                 self.programs[name] = self._program(name, vertex, resources.fragment(name, self.folder))
-                self.locations[name] = {}
+                self.locations[name], self.sent[name] = {}, {}
             self.vao = QOpenGLVertexArrayObject()
             self.vao.create()
             context.aboutToBeDestroyed.connect(self._context_going)
@@ -131,7 +133,7 @@ class PlasmaRenderer:
     def release(self):
         """Give back everything made in the context (which must be current, or gone)."""
         self.buffers, self.size = {}, None  # freed as they are dropped
-        self.programs, self.locations = {}, {}
+        self.programs, self.locations, self.sent = {}, {}, {}
         if self.vao is not None:
             self.vao.destroy()
         self.vao = self.monitor = None
@@ -186,7 +188,11 @@ class PlasmaRenderer:
     # -- drawing -------------------------------------------------------------------------------
 
     def _set(self, name, values):
-        program, locations = self.programs[name], self.locations[name]
+        """Give program ``name`` (which is bound) the frame's numbers. A program keeps what it
+        was told, so only what has changed since its last frame is sent: colours, radii and
+        most of a quiet frame's numbers are the same from one frame to the next, and each
+        value sent is a call through Qt."""
+        program, locations, sent = self.programs[name], self.locations[name], self.sent[name]
 
         def place(uniform):
             found = locations.get(uniform)
@@ -208,15 +214,22 @@ class PlasmaRenderer:
                 program.setUniformValue(location, QVector3D(*value))
             else:
                 program.setUniformValue(location, QVector4D(*value))
+            self.uniforms_sent += 1
 
         for uniform, value in values.items():
+            before = sent.get(uniform, sent)  # ``sent`` itself: never told
+            if before is not sent and before == value:
+                continue
             if isinstance(value, list):
-                if place(uniform + "[0]") < 0:
-                    continue
-                for index, item in enumerate(value):
-                    put(f"{uniform}[{index}]", item)
+                if place(uniform + "[0]") >= 0:
+                    same = before if isinstance(before, list) and len(before) == len(value) else None
+                    for index, item in enumerate(value):
+                        if same is None or same[index] != item:
+                            put(f"{uniform}[{index}]", item)
+                sent[uniform] = list(value)
             else:
                 put(uniform, value)
+                sent[uniform] = value
 
     def _pass(self, name, target, width, height, values, textures=(), add=False):
         gl = self.gl
