@@ -1,5 +1,6 @@
 """What the visualizer costs when there is nothing to show: open with no session, playing,
-minimised while playing, and shown again.
+minimised while playing, and asked to show again (a Wayland desktop leaves a window
+minimised until its user brings it back, and each phase says whether it was shown).
 
     python scripts/idle_probe.py --session SESSION [--theme radiant] [--screen eDP]
 
@@ -76,6 +77,9 @@ def main():
             "frames_painted_per_second": round((window.canvas.painted - mark["painted"]) / seconds, 1),
             "ticks_per_second": round((ticks["count"] - mark["ticks"]) / seconds, 1),
             "frame_rate": window.frame_rate_report(),
+            # A Wayland desktop does not let a program bring its own minimised window back:
+            # there the last phase stays unseen, and this says so.
+            "shown_by_the_system": not window.out_of_sight(),
         }
         print(f"{name}: {report[name]}", file=sys.stderr, flush=True)
 
@@ -91,7 +95,7 @@ def main():
         ("open, no session", lambda: None),
         ("playing", play),
         ("playing, minimised", window.showMinimized),
-        ("playing, shown again", window.showFullScreen),
+        ("playing, asked to show again", window.showFullScreen),
     ]
     for index, (name, action) in enumerate(steps):
         start = int(index * PHASE_S * 1000)

@@ -10,10 +10,16 @@ fraction of the display's rate, down to ``LEAST`` frames a second.
 * **Down** when, over about a second of frames, more than ``LATE_SHARE`` of them came later
   than ``LATE`` times the frame's time. One late frame, or a stall, changes nothing.
 * **Up** when the level has been held for ``HOLD_S`` seconds without a late frame in the
-  last second and the work a frame takes would fit in ``ROOM`` of the faster level's frame
-  time, nine frames in ten. The work is measured from the start of a frame until its picture
-  is handed over; where the view waits for the graphics card and the display (Radiant) that
-  wait is part of it, so it errs towards staying. If the faster level then fails within
+  last second and the work a frame takes is within ``ROOM`` times the faster level's frame
+  time, nine frames in ten. ``ROOM`` is a little over one and well under ``LATE``: a renderer
+  that was holding the faster level with frames now and then a little long (the QPainter
+  ones on a Steam Deck: 11 to 12.5 ms of an 11.1 ms frame, 88 frames a second) goes back to
+  it after something else held the machine up for a second, instead of staying at half. The
+  work is measured from the start of a frame until its picture is handed over. Where the
+  view waits for the graphics card and the display (Radiant) that wait is part of it and
+  the work must fit in ``ROOM_WAITED`` of the faster frame time instead: there a level
+  that is only nearly held gives uneven frames, and staying is better. If the faster
+  level then fails within
   ``TRIAL_S`` seconds, the wait before the next attempt doubles, up to ``HOLD_MOST_S``: a
   rate that is nearly but not quite held is not tried over and over.
 * Nothing is judged for ``START_S`` seconds after the window appears or the display
@@ -30,7 +36,8 @@ from collections import deque
 LEAST = 24.0  # frames a second: no level below this
 LATE = 1.3  # a frame is late when it comes after this many frame times
 LATE_SHARE = 0.3  # share of late frames, over the window, that steps down
-ROOM = 0.95  # share of the faster level's frame time the work must fit in to step up
+ROOM = 1.15  # times the faster level's frame time: the work may be this long to step up
+ROOM_WAITED = 0.95  # the same, where the work includes the wait for the display
 SETTLE_S = 0.5  # after a change of level, frames not judged
 START_S = 3.0  # after the window appears, frames not judged
 HOLD_S, HOLD_MOST_S = 12.0, 240.0  # at a lower level before trying the faster one
@@ -75,10 +82,11 @@ class RateGovernor:
         self.level, self.changed_at = level, clock
         self._window.clear()
 
-    def frame(self, clock, interval, work=None):
+    def frame(self, clock, interval, work=None, room=ROOM):
         """Note one drawn frame: ``clock`` in seconds (any steady clock), the time since the
-        frame before it, and the time its work took if known. Returns the rate to draw at
-        from now on when that has changed, otherwise None."""
+        frame before it, and the time its work took if known (``room``: ``ROOM``, or
+        ``ROOM_WAITED`` when that time includes the wait for the display). Returns the rate
+        to draw at from now on when that has changed, otherwise None."""
         if self.changed_at is None:
             self.changed_at, self.judge_from = clock, clock + START_S
         if clock < self.judge_from or clock - self.changed_at < SETTLE_S and self.steps_down + self.steps_up:
@@ -102,7 +110,7 @@ class RateGovernor:
             self.raised_at, self.hold = None, HOLD_S  # the faster level is being held
         if self.level > 0 and late == 0 and clock - self.changed_at >= self.hold:
             works = sorted(work for _late, work in self._window if work is not None)
-            if len(works) >= size // 2 and works[int(len(works) * 0.9)] <= ROOM / self.levels[self.level - 1]:
+            if len(works) >= size // 2 and works[int(len(works) * 0.9)] <= room / self.levels[self.level - 1]:
                 self.raised_at = clock
                 self.steps_up += 1
                 self._change(self.level - 1, clock)

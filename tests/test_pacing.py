@@ -7,7 +7,7 @@ from gmv.visualizer import pacing
 from gmv.visualizer.pacing import RateGovernor, levels
 
 
-def run(governor, seconds, work, clock=0.0, interval=None):
+def run(governor, seconds, work, clock=0.0, interval=None, waited=False):
     """Feed frames for ``seconds``: each takes ``work`` seconds, after which the next frame
     waits for the display (``WAIT`` on average, as a view that is handed over at a refresh
     does) and for its own time. ``interval``: frames exactly this far apart instead.
@@ -16,7 +16,10 @@ def run(governor, seconds, work, clock=0.0, interval=None):
     while clock < end:
         gap = interval if interval is not None else max(1.0 / governor.rate, work + WAIT)
         clock += gap
-        changed = governor.frame(clock, gap, work)
+        if waited:  # a view that waits for the display: its work time includes the wait
+            changed = governor.frame(clock, gap, work + WAIT, pacing.ROOM_WAITED)
+        else:
+            changed = governor.frame(clock, gap, work)
         if changed is not None:
             changes.append(changed)
     return clock, changes
@@ -148,3 +151,36 @@ def test_the_first_seconds_of_a_window_are_not_judged():
     governor.restart()  # shown again
     clock, changes = run(governor, pacing.START_S - 0.2, work=0.05, clock=clock)
     assert changes == []
+
+
+def test_a_renderer_that_was_holding_the_faster_level_goes_back_to_it_after_a_disturbance():
+    governor = RateGovernor(90)
+    # 11.5 ms of an 11.1 ms frame, handed over without waiting for the display: frames a
+    # little long, never late enough to count. It stays at 90.
+    clock, changes = run(governor, 20, work=0.0115, interval=0.0117)
+    assert changes == [] and governor.rate == 90
+    while governor.rate == 90:  # the machine is held up for a few seconds
+        clock, changes = run(governor, 0.1, work=0.030, clock=clock, interval=0.031)
+    assert changes == [45]
+    down_at = clock
+    while governor.rate == 45 and clock - down_at < 60:
+        clock, changes = run(governor, 0.1, work=0.0115, clock=clock, interval=1 / 45)
+    assert governor.rate == 90 and clock - down_at < pacing.HOLD_S + 3
+    clock, changes = run(governor, 60, work=0.0115, clock=clock, interval=0.0117)
+    assert changes == []
+
+
+def test_a_view_that_waits_for_the_display_stays_down_unless_its_work_fits_with_room():
+    governor = RateGovernor(90)
+    clock, changes = run(governor, 10, work=0.013, waited=True)
+    assert changes == [45]
+    # 16 ms and the wait: 21.5 ms of a 22.2 ms frame at 45 a second. Within 1.15 frame times
+    # of 90 a second it is not, and nor within 0.95: it stays, however long.
+    clock, changes = run(governor, 300, work=0.016, clock=clock, waited=True)
+    assert changes == [] and governor.rate == 45
+    # 7 ms and the wait (12.5 ms) would pass for a renderer that does not wait; here it must
+    # fit in 0.95 of 11.1 ms, so it stays.
+    clock, changes = run(governor, 300, work=0.007, clock=clock, waited=True)
+    assert changes == [] and governor.rate == 45
+    clock, changes = run(governor, 60, work=0.004, clock=clock, waited=True)
+    assert changes == [90]

@@ -211,3 +211,27 @@ def test_the_shaders_skip_noise_only_behind_a_mask_that_is_nothing_or_fainter_th
         text = resources.fragment(name)
         for test in tests:
             assert test in text, (name, test)
+
+
+# -- a window nobody can see ----------------------------------------------------------------------
+
+
+def test_an_unseen_window_ticks_slowly_takes_in_every_message_and_resumes_at_once(window, monkeypatch):
+    from test_visualizer import publish_music
+
+    from gmv.bus import EventBus
+
+    bus = EventBus()
+    window.attach(bus, source="test")
+    publish_music(bus, 0.4)
+    window.tick()
+    assert window.timer.interval() <= window_module.ACTIVE_MS  # seen: at the frame's pace
+    monkeypatch.setattr(window, "out_of_sight", lambda: True)  # minimised, or not exposed
+    publish_music(bus, 0.4, start=0.4)
+    window.tick()
+    assert window.timer.interval() == window_module.UNSEEN_MS
+    assert len(window.subscription) == 0 and window.subscription.dropped == 0  # all taken in
+    assert window.state.latest.timestamp == pytest.approx(0.78, abs=0.03)
+    monkeypatch.setattr(window, "out_of_sight", lambda: False)  # brought back
+    window.tick()
+    assert window.timer.interval() <= window_module.ACTIVE_MS

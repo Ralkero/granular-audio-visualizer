@@ -39,6 +39,7 @@ from .colours import ColourConfig
 from .energy import BLEND_STEPS
 from .intensity import tint
 from .dominance import DEFAULT_EDGES
+from . import pacing
 from .pacing import RateGovernor
 from .perf import Timings
 from .response import BASELINE, EXPRESSIVE
@@ -2087,15 +2088,15 @@ class VisualizerWindow(QWidget):
         perf.add("tick interval", dt * 1000)
         # What the frame before this one took, from the start of its tick until its picture
         # was handed over (the graphics card's part too, where the view waits for it).
-        done = self.canvas.done_at
+        done, room = self.canvas.done_at, pacing.ROOM
         if self.canvas.gpu and self.plasma is not None and self.plasma.swapped_at is not None:
-            done = self.plasma.swapped_at
+            done, room = self.plasma.swapped_at, pacing.ROOM_WAITED
         work = done - self._tick_began if done is not None and self._tick_began is not None and done > self._tick_began else None
         if work is not None:
             perf.add("frame work", work * 1000)
         self._tick_began = clock
         if self.frame_rate is None and active and since < 0.09 and self.isVisible():
-            rate = self.governor.frame(clock, since, work)
+            rate = self.governor.frame(clock, since, work, room)
             if rate is not None:
                 self.frame_s = 1.0 / rate
                 perf.count("frame rate changes")

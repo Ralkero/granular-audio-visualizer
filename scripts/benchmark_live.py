@@ -51,6 +51,8 @@ def main():
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--label", default="")
     parser.add_argument("--every", type=float, default=0, help="seconds between samples; 0: none")
+    parser.add_argument("--timings", type=int, default=120000,
+                        help="frames of timings kept for the report; the window's own 1800 keeps this script's memory flat")  # fmt: skip
     args = parser.parse_args()
     if bool(args.file) == args.live:
         parser.error("give either --file PATH or --live")
@@ -112,7 +114,7 @@ def main():
         print("  ".join(f"{key} {value}" for key, value in found.items()), file=sys.stderr, flush=True)
 
     def settle():
-        window.canvas.perf.size = 120000
+        window.canvas.perf.size = args.timings
         window.canvas.perf.clear()
         gui.cpu_percent()
         warm["at"], warm["painted"] = time.perf_counter(), window.canvas.painted
