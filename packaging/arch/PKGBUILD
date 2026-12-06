@@ -4,8 +4,8 @@
 # repository. How to build it, install it and update the pin: README.md beside this file.
 
 pkgname=granular-music-visualizer
-_commit=8520190cf11217a904c11fa636f7dd38b1f7ac12
-pkgver=0.2.0.r15.g8520190
+_commit=3c1dbc42e588d9d9bee3458fca285969dce9f16c
+pkgver=0.2.0.r56.g3c1dbc4
 pkgrel=1
 pkgdesc='Live music visualizer for system audio and audio files: Classic, Spectrum Bars and Radiant (OpenGL)'
 arch=('any')
@@ -30,9 +30,10 @@ makedepends=(
 optdepends=(
   'pipewire-pulse: System audio capture through PipeWire (or run pulseaudio)'
   'python-onnxruntime-cpu: context recognition models (no weights are included)'
+  'sdl2-compat: game controllers and the Steam Deck controls (or sdl2)'
 )
 source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz")
-sha256sums=('ce41e8db7d94b1dac728506e55a9c59946fc9d4b4f5dd8b20f50beb291d7593c')
+sha256sums=('341b19e00191f2091df007ff9f098594d262c543b3436372677d729327c8efc4')
 
 _srcdir=granular-audio-visualizer-$_commit
 
