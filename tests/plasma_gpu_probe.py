@@ -49,7 +49,7 @@ def main(out):
     app = QGuiApplication(sys.argv[:1])  # noqa: F841
     from gmv.visualizer.response import BASELINE, EXPRESSIVE
     from gmv.visualizer.themes import radiant_geometry as geometry
-    from gmv.visualizer.themes.radiant_gpu import POST, SHADERS, frame, resources
+    from gmv.visualizer.themes.radiant_gpu import POST, PRE, SHADERS, frame, resources
     from gmv.visualizer.themes.radiant_gpu import scene as composition
     from gmv.visualizer.themes.radiant_gpu.offscreen import Offscreen
     from gmv.visualizer.themes.radiant_gpu.resources import ShaderError
@@ -749,7 +749,7 @@ def main(out):
 
     # -- cost, sizes, and that nothing grows ---------------------------------------------------------
     plasma.context.makeCurrent(plasma.surface)
-    result["programs expected"] = sorted(SHADERS + POST)
+    result["programs expected"] = sorted(PRE + SHADERS + POST)
     for size in ((1920, 1080), (2560, 1440)):
         big = composition.layout(size[0] / 2, size[1] / 2, size[1] / 2 - 50, KEYS)
         full = frame.values(big, view_of(big, geometry)[0], palette, BASELINE, size=size, area=(0, size[1])) | {

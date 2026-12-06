@@ -80,6 +80,7 @@ def test_settings_are_a_full_page_with_one_tab_per_section(window, app):
         "Appearance — Colors",
         "Instrument layers",
         "Sessions",
+        "Input",
         "Diagnostics",
         "Advanced",
     ]
@@ -93,6 +94,7 @@ def test_settings_are_a_full_page_with_one_tab_per_section(window, app):
         "Appearance — Colors": drawer.studio.effects,
         "Instrument layers": drawer.radial_rings,
         "Sessions": drawer.logging,
+        "Input": drawer.gamepad,
         "Diagnostics": drawer.diagnostics,
         "Advanced": drawer.band_edges,
     }

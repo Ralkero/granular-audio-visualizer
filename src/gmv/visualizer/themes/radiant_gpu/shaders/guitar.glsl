@@ -14,6 +14,9 @@ vec3 guitar(float r, float a, vec2 dir) {
     float level = u_guitar.y, ringing = u_guitar.z, struck = u_guitar.w;
     float since = u_guitar_more.x, centre = u_guitar_more.y, spread = u_guitar_more.z, steady = u_guitar_more.w;
     float height = u_band_guitar.y - u_band_guitar.x;
+    float zone = smoothstep(u_band_guitar.x - 0.02, u_band_guitar.x - 0.004, r)
+               * (1.0 - smoothstep(u_band_guitar.y + 0.004, u_band_guitar.y + 0.02, r));
+    if (zone <= 0.0) return vec3(0.0);  // outside the guitar's zone everything below is times nothing
     float flash = struck * exp(-since / 0.11) * u_impact;
     float light = 0.0, hot = 0.0;
     for (int k = 0; k < 5; k++) {
@@ -32,10 +35,12 @@ vec3 guitar(float r, float a, vec2 dir) {
         light += line * alive;
         hot += line * flash * covered;
     }
-    float zone = smoothstep(u_band_guitar.x - 0.02, u_band_guitar.x - 0.004, r)
-               * (1.0 - smoothstep(u_band_guitar.y + 0.004, u_band_guitar.y + 0.02, r));
-    float jump = arc(fbm(vec3(dir * 11.0, r * 46.0 + u_time * 0.9)), 0.0028)
-               * smoothstep(0.5, 0.75, fbm(vec3(dir * 4.0 + 2.0, u_time * 1.4)))
-               * zone * steady * (0.5 + min(1.0, ringing)) * 1.6;
+    float jump = 0.0;
+    if (steady > 0.0) {
+        float live = smoothstep(0.5, 0.75, fbm(vec3(dir * 4.0 + 2.0, u_time * 1.4)));
+        if (live > 0.0)
+            jump = arc(fbm(vec3(dir * 11.0, r * 46.0 + u_time * 0.9)), 0.0028)
+                 * live * zone * steady * (0.5 + min(1.0, ringing)) * 1.6;
+    }
     return (c_guitar * (light * 1.5 + jump + hot * 1.4) + c_plasma_highlights * hot * 0.9) * zone * weight;
 }

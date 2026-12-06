@@ -1,0 +1,66 @@
+{
+ "frame_rate": {
+  "frames_per_second": 30.0,
+  "choice": "automatic",
+  "display_choice": 90.0,
+  "stepped_down": 2,
+  "steps_down": 2,
+  "steps_up": 0
+ },
+ "samples": [
+  {
+   "at_s": 30,
+   "frames_per_second": 33.4,
+   "window_memory_mib": 327.7,
+   "analysis_memory_mib": 187.1
+  },
+  {
+   "at_s": 60,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.1,
+   "analysis_memory_mib": 187.2
+  },
+  {
+   "at_s": 90,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.3,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 120,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.5,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 150,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.6,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 180,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.8,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 210,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.8,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 240,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.9,
+   "analysis_memory_mib": 187.3
+  },
+  {
+   "at_s": 270,
+   "frames_per_second": 30.0,
+   "window_memory_mib": 328.9,
+   "analysis_memory_mib": 187.3
+  }
+ ]
+}

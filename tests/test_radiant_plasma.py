@@ -30,7 +30,7 @@ from gmv.visualizer.response import BASELINE, EXPRESSIVE, Response
 from gmv.visualizer.state import VisualState
 from gmv.visualizer.themes import radiant_geometry as geometry
 from gmv.visualizer.themes.radiant import Radiant
-from gmv.visualizer.themes.radiant_gpu import POST, SHADERS, frame, resources
+from gmv.visualizer.themes.radiant_gpu import POST, PRE, SHADERS, frame, resources
 from gmv.visualizer.themes.radiant_gpu import scene as composition
 from gmv.visualizer.themes.radiant_gpu.resources import ShaderError
 from gmv.visualizer.themes.radiant_palette import EFFECTS, FACTORY, KEYS, PRESETS, RadiantPalette
@@ -211,7 +211,10 @@ def test_every_shader_is_a_file_with_its_includes_resolved():
         text = resources.fragment(name)
         assert "float fbm(vec3 p)" in text and "uniform float u_time" in text
         # Nothing but the uniforms can change a picture: no clock, no counter, no dice.
-        assert "gl_FragCoord" not in text and "rand(" not in text and "u_frame_number" not in text
+        # The pixel's own place is used for one thing: to read the moved position the position
+        # pass worked out for that pixel from the same uniforms (test_render_cost.py).
+        assert text.count("gl_FragCoord") == text.count("texelFetch(u_positions, ivec2(gl_FragCoord.xy), 0)") == 1
+        assert "rand(" not in text and "u_frame_number" not in text
     instruments = resources.fragment("instruments")
     for key in FOUR:  # each instrument has a shader of its own, and its own colour and zone
         assert (resources.FOLDER / f"{key}.glsl").is_file()
@@ -681,10 +684,10 @@ def test_the_probe_ran_or_says_why(measured):
 
 
 def test_every_shader_compiles_links_and_resources_come_and_go_cleanly(gpu):
-    assert gpu["programs"] == gpu["programs expected"] == sorted(SHADERS + POST)
+    assert gpu["programs"] == gpu["programs expected"] == sorted(PRE + SHADERS + POST)
     assert "core.frag did not compile" in gpu["broken shader error"] and "ERROR" in gpu["broken shader error"]
     assert "bass.glsl cannot be read" in gpu["missing shader error"]
-    assert gpu["buffers before resizing"] == gpu["buffers after resizing"] == 5  # reused, not piled up
+    assert gpu["buffers before resizing"] == gpu["buffers after resizing"] == 6  # reused, not piled up (the positions too)
     assert gpu["ready after release"] is False and gpu["left after release"] == 0
     assert gpu["set-up and tear-down cycles"] == 6  # six contexts made, drawn in at two sizes and torn down
 

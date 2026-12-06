@@ -82,8 +82,9 @@ float cloud(vec2 q, float t, float churn, float agitation, float layer) {
     float warp = 1.0 + 0.55 * agitation;
     float masses = fbm(vec3(big * 1.25 + 1.5 * warp * lean, t * 0.035 + layer * 13.0));
     float billows = fbm(vec3(mid * 2.9 + 1.1 * warp * lean + 0.75 * warp * curl * (1.0 + churn), t * 0.08 + layer * 7.0));
-    float wisps = fbm3(vec3(small * 6.5 + 1.6 * warp * curl * (1.0 + churn), t * 0.17 + layer * 3.0));
     float d = smoothstep(0.44, 0.74, masses * (0.62 - 0.12 * agitation) + billows * (0.38 + 0.12 * agitation));
+    if (d <= 0.0) return 0.0;  // a void: the wisps could only take away from nothing
+    float wisps = fbm3(vec3(small * 6.5 + 1.6 * warp * curl * (1.0 + churn), t * 0.17 + layer * 3.0));
     return clamp(d * (0.55 + 0.9 * wisps) - (0.10 + 0.10 * agitation + 0.27 * churn) * (1.0 - wisps), 0.0, 1.0);
 }
 
@@ -110,6 +111,7 @@ void main() {
         float passing = exp(-pow((r - front) / (0.10 + 0.16 * age), 2.0)) * exp(-age * 0.9) * ending;
         float lasting = 0.6 + 0.4 * strength;  // a strong beat's wake lingers longer
         float wake = smoothstep(front + 0.05, front - 0.45, r) * exp(-age / lasting) * smoothstep(0.0, 0.25, age) * ending;
+        if (strength * (passing + wake) <= FAINT) continue;  // this beat's wave is not here (any more)
         float side = 0.5 + 0.5 * cos(a - own * TAU);  // the side of the circle this beat hits hardest
         float lobes = 1.6 + 1.8 * fract(own * 7.31);  // broad lobes for some beats, fine for others
         float uneven = (0.3 + 1.4 * vnoise(vec3(dir * lobes + own * 37.0, own * 11.0))) * (0.45 + 1.1 * side * side);
@@ -149,8 +151,8 @@ void main() {
     float agitation = clamp(u_musical, 0.0, 1.0) * clamp(u_plasma, 0.0, 1.5);
     float near = cloud(q, t, churn, agitation, 0.0) * where * amount;
     float far = cloud(q * 0.82 + 3.7, t * 0.8, churn * 0.6, agitation, 1.0) * where;
-    float between = cloud(q - out_ * 0.075, t, churn, agitation, 0.0);  // the smoke the centre's light has to pass
-    float lit = exp(-2.4 * between);
+    // The smoke the centre's light has to pass: only asked where there is near smoke to light.
+    float lit = near > 0.0 ? exp(-2.4 * cloud(q - out_ * 0.075, t, churn, agitation, 0.0)) : 1.0;
     float fringe = near * (1.0 - near) * 4.0;
     float by_formation = exp(-max(rq - u_rim, 0.0) / 0.16) * (0.3 + 0.5 * lively + 0.4 * u_low);
 

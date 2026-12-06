@@ -32,24 +32,42 @@ void main() {
     vec3 colour = vec3(0.0);
 
     // Wide arcs between the rings and just beyond the rim.
-    vec2 round_a = turn(u_time * 0.16) * dir;
-    float field_a = fbm(vec3(round_a * 3.6, r * 5.5 + u_seed) + vec3(0.0, 0.0, u_time * 0.20));
-    float live_a = smoothstep(0.50, 0.72, fbm(vec3(round_a * 1.8 + 3.0, u_time * 0.45 + u_seed)));
+    // Each kind lives in a zone of its own, and is only live in stretches: where the zone or
+    // the stretch is exactly nothing, its field is not worked out (the picture is the same).
     float zone_a = smoothstep(u_frame - 0.03, u_frame + 0.05, r) * (1.0 - smoothstep(u_rim + 0.05, u_rim + 0.22, r));
-    float wide = arc(field_a, 0.0045) * live_a * zone_a * (0.35 + 0.6 * lively + 0.9 * u_high);
+    float wide = 0.0;
+    if (zone_a > 0.0) {
+        vec2 round_a = turn(u_time * 0.16) * dir;
+        float live_a = smoothstep(0.50, 0.72, fbm(vec3(round_a * 1.8 + 3.0, u_time * 0.45 + u_seed)));
+        if (live_a > 0.0) {
+            float field_a = fbm(vec3(round_a * 3.6, r * 5.5 + u_seed) + vec3(0.0, 0.0, u_time * 0.20));
+            wide = arc(field_a, 0.0045) * live_a * zone_a * (0.35 + 0.6 * lively + 0.9 * u_high);
+        }
+    }
 
     // Fine quick arcs in the corona, going the other way.
-    vec2 round_b = turn(-u_time * 0.31) * dir;
-    float field_b = fbm(vec3(round_b * 8.0, r * 12.0 + 11.0 + u_seed) + vec3(0.0, 0.0, u_time * 0.42));
-    float live_b = smoothstep(0.52, 0.70, fbm(vec3(round_b * 3.0 + 8.0, r * 3.0 + u_time * 0.8)));
     float zone_b = smoothstep(u_rim - 0.06, u_rim + 0.02, r) * (1.0 - smoothstep(u_rim + 0.25, u_rim + 0.65, r));
-    float quick = arc(field_b, 0.003) * live_b * zone_b * (0.28 + 0.55 * lively + 1.1 * u_high);
+    float quick = 0.0;
+    if (zone_b > 0.0) {
+        vec2 round_b = turn(-u_time * 0.31) * dir;
+        float live_b = smoothstep(0.52, 0.70, fbm(vec3(round_b * 3.0 + 8.0, r * 3.0 + u_time * 0.8)));
+        if (live_b > 0.0) {
+            float field_b = fbm(vec3(round_b * 8.0, r * 12.0 + 11.0 + u_seed) + vec3(0.0, 0.0, u_time * 0.42));
+            quick = arc(field_b, 0.003) * live_b * zone_b * (0.28 + 0.55 * lively + 1.1 * u_high);
+        }
+    }
 
     // And a few inside the inner composition, round the contour, kept faint.
-    vec2 round_c = turn(u_time * 0.22) * dir;
-    float field_c = fbm(vec3(round_c * 6.0, r * 16.0 + 23.0) + vec3(0.0, 0.0, u_time * 0.3));
     float zone_c = smoothstep(u_tips - 0.04, u_tips, r) * (1.0 - smoothstep(u_contour + 0.02, u_seg_low, r));
-    float faint = arc(field_c, 0.002) * zone_c * smoothstep(0.55, 0.75, fbm(vec3(round_c * 2.0, u_time * 0.6 + 4.0))) * (0.1 + 0.8 * u_high);
+    float faint = 0.0;
+    if (zone_c > 0.0) {
+        vec2 round_c = turn(u_time * 0.22) * dir;
+        float live_c = smoothstep(0.55, 0.75, fbm(vec3(round_c * 2.0, u_time * 0.6 + 4.0)));
+        if (live_c > 0.0) {
+            float field_c = fbm(vec3(round_c * 6.0, r * 16.0 + 23.0) + vec3(0.0, 0.0, u_time * 0.3));
+            faint = arc(field_c, 0.002) * zone_c * live_c * (0.1 + 0.8 * u_high);
+        }
+    }
 
     float standing = wide + quick + faint;
     colour += c_filament_glow * standing * 0.9;
@@ -62,6 +80,7 @@ void main() {
         float along = clamp((r - bolt.y) / max(bolt.z - bolt.y, 0.001), 0.0, 1.0);
         float ends = smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.85, 1.0, along));
         if (r < bolt.y || r > bolt.z) ends = 0.0;
+        if (ends * bolt.w <= 0.0) continue;  // not on this bolt's stretch: it adds exactly nothing
         float wander = (fbm(vec3(r * 11.0, seed * 13.7, u_time * 1.2)) - 0.5) * 0.30 * along
                      + (vnoise(vec3(r * 60.0, seed * 3.1, u_time * 2.0)) - 0.5) * 0.03;
         float away = a - bolt.x - wander;

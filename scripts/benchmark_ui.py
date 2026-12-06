@@ -53,6 +53,11 @@ def main():
     parser.add_argument(
         "--plain-spectrum", action="store_true", help="do not colour the spectrum by intensity"
     )
+    parser.add_argument("--fullscreen", action="store_true", help="full screen on the chosen display (its own size)")
+    parser.add_argument("--character", action="store_true", help="character-responsive visuals (energy states) on")
+    parser.add_argument("--strength", type=float, default=1.0, help="character strength, 0 to 2")
+    parser.add_argument("--set", action="append", default=[], metavar="METHOD=VALUE",
+                        help="call window.METHOD(VALUE) if this version has it, e.g. set_radiant_quality=balanced")
     args = parser.parse_args()
     app = application()
     session = ReplaySession(args.session)
@@ -60,7 +65,7 @@ def main():
     window = VisualizerWindow()
     window.setWindowFlag(Qt.WindowType.FramelessWindowHint)
     window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-    place(app, window, args.screen, width, height)
+    place(app, window, args.screen, width, height, args.fullscreen)
     window.set_mode(args.mode)
     window.set_intensity_colour(not args.plain_spectrum)
     window.set_radial_rings(args.rings)
@@ -70,6 +75,15 @@ def main():
     window.set_beats(not args.hide_beats)
     if args.palette:
         window.set_radiant_preset(args.palette)
+    if hasattr(window, "set_character"):
+        window.set_character(args.character)
+        window.set_character_strength(args.strength)
+    applied = {}
+    for item in args.set:  # options newer than this script's fixed list; skipped where absent
+        method, _, value = item.partition("=")
+        applied[item] = hasattr(window, method)
+        if applied[item]:
+            getattr(window, method)(json.loads(value) if value[:1] in "0123456789-[{tfn" else value)
     window.set_reactive_background(not args.neutral_background)
     if args.fps and hasattr(window, "set_frame_rate"):
         window.set_frame_rate(args.fps)
@@ -84,7 +98,7 @@ def main():
         instruments=session.configuration.get("instrument_analyzers") or (),
         band_edges=session.configuration.get("band_edges"),
     )
-    window.show()
+    window.showFullScreen() if args.fullscreen else window.show()
     session.start()
     process = psutil.Process()
     process.cpu_percent()
@@ -105,6 +119,7 @@ def main():
     sampler.start(50)
 
     def settle():  # leave the first seconds (window creation, caches) out of the figures
+        window.canvas.perf.size = 30000  # the whole run, at any frame rate
         window.canvas.perf.clear()
         process.cpu_percent()
         warm["done"], warm["at"], warm["painted"] = True, time.perf_counter(), window.canvas.painted
@@ -117,6 +132,11 @@ def main():
         intervals = perf.get("frame interval") or {}
         result = {
             "label": args.label,
+            "options": applied,
+            "character": args.character,
+            "fullscreen": args.fullscreen,
+            "platform": app.platformName(),
+            "frame_rate": window.frame_rate_report() if hasattr(window, "frame_rate_report") else None,
             "renderer": window.renderer_report(),
             "card_ms": {
                 name: {
@@ -144,6 +164,11 @@ def main():
                 )
                 for limit in ("16.67", "20", "25", "33.33")
             }
+            if intervals
+            else None,
+            # How many frames took each whole number of milliseconds: shows whether a rate is
+            # held evenly or is a mix of one, two and three refreshes of the display.
+            "interval_histogram_ms": histogram(window.canvas.perf.series["frame interval"].values)
             if intervals
             else None,
             "frames_per_second": round(
@@ -186,6 +211,13 @@ def main():
     return app.exec()
 
 
+def histogram(values):
+    counts = {}
+    for value in values:
+        counts[round(value)] = counts.get(round(value), 0) + 1
+    return {str(key): counts[key] for key in sorted(counts)}
+
+
 def on_display(window):
     """What the display shows where the window is, the graphics card's layer included. A grab
     of the window itself is not used: once Radiant's OpenGL view is in it, that returns the
@@ -196,12 +228,16 @@ def on_display(window):
     return screen.grabWindow(0, area.x() - origin.x(), area.y() - origin.y(), area.width(), area.height())
 
 
-def place(app, window, name, width, height):
+def place(app, window, name, width, height, fullscreen=False):
     """Put the window on the display whose name contains ``name`` (the primary one when
-    empty), no larger than that display."""
+    empty), no larger than that display. Wayland does not let a program choose where a
+    window goes, but it does let it choose the display of a full-screen one."""
     screen = next((s for s in app.screens() if name and name.lower() in s.name().lower()), None)
     if name and screen is None:
         raise SystemExit(f"No display named like {name!r}: {[s.name() for s in app.screens()]}")
+    if fullscreen:
+        window.winId()  # makes the native window, so that it can be given a display
+        window.windowHandle().setScreen(screen or app.primaryScreen())
     area = (screen or app.primaryScreen()).geometry()
     window.setGeometry(area.x(), area.y(), min(width, area.width()), min(height, area.height()))
 

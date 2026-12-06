@@ -553,7 +553,9 @@ CachyOS run:
 
 - Steam's Gaming Mode, and a nested Gamescope (`gamescope -- uv run gmv-visualizer`): the
   Gamescope rule has not run inside any Gamescope.
-- Anything on SteamOS or a Steam Deck: its audio setup, its graphics, its performance.
+- On SteamOS and a Steam Deck: its audio setup with real playback, and Steam's Gaming Mode.
+  Its graphics and performance in Desktop Mode have been measured since, with generated
+  audio: [STEAM_DECK_PERFORMANCE.md](STEAM_DECK_PERFORMANCE.md).
 - A native X11 desktop session. `xcb` ran only through the Xwayland of a Plasma Wayland
   session.
 - Whether KWin puts the window on a chosen screen under Wayland, where the compositor places
